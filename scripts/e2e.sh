@@ -48,7 +48,8 @@ pids+=("$!")
 API_PORT="${API_PORT:-8001}"
 INTAKE_API_URL="http://127.0.0.1:$API_PORT"
 INTAKE_API_KEYS="$(tf output -json intake_api_keys)"
-export INTAKE_API_URL INTAKE_API_KEYS
+INTAKE_WEBHOOK_KEYS="$(tf output -json intake_webhook_keys)"  # 16.2
+export INTAKE_API_URL INTAKE_API_KEYS INTAKE_WEBHOOK_KEYS
 kubectl --kubeconfig "$(tf output -raw kubeconfig_path)" -n dip-data \
   port-forward svc/intake-api "$API_PORT:8000" >/dev/null 2>&1 &
 pids+=("$!")
@@ -67,6 +68,11 @@ wait_port "$API_PORT"
 "$py" "$REPO_ROOT/tests/e2e/fhir_intake.py"
 # Stage 1+: the table-driven file-feed cases (tests/e2e/cases.yaml).
 "$py" "$REPO_ROOT/tests/e2e/run.py"
+
+# 16.2: a signed "file ready" webhook accepted once, a replay and a bad signature refused, all
+# three audited by sftp_sync into ops.audit_log. Here, before any drill restarts the intake
+# API under its port-forward.
+"$py" "$REPO_ROOT/tests/e2e/webhooks.py"
 
 # Stage 3: the observability profile, when deployed (CI's E2E deploys it).
 if tf output -json profiles | grep -q '"observability"'; then

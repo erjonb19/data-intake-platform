@@ -379,7 +379,8 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
   `ops.schema_migration`, by the `warehouse-init` Job before the services start; tasks find the
   warehouse current and apply nothing (`dip/migrations.py`, `dip/sql/migrations/`,
   `docs/migrations.md`; 14.3)
-- [ ] Signed inbound webhooks: not yet built (16.2)
+- [x] Signed inbound webhooks: a vendor's HMAC-signed "file ready" call, replay-proof, every
+  call audited without the intake API reaching Postgres (`dip/webhooks.py`; 16.2)
 - [ ] Measured scale: a volume generator, incremental dbt models, partitioned gold tables
   and a benchmark report: not yet built (19.1, 19.2, 19.3)
 - [ ] Versioned contracts, with a CI check that fails a breaking change: not yet built

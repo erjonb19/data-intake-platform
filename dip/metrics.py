@@ -188,6 +188,8 @@ QUERIES: dict[str, tuple[str, str, str]] = {
         "gauge",
         "select case when principal like 'human:%' then 'human' else principal end, count(*)"
         " from ops.audit_log where decision = 'denied' and at > now() - interval '1 hour'"
+        # 16.2: a vendor's refused webhook is not an agent's refused call
+        " and principal not like 'vendor:%'"
         " group by 1",
     ),
 }
