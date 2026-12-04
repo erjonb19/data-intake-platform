@@ -289,9 +289,16 @@ nothing is lost. A signed webhook starts a feed's run; an unsigned one is reject
 audited.
 Incident: the flood (runbook `15-flood.md`).
 
-- [ ] **16.1 Backpressure:** a queue-depth limit on the intake API (429 with
+- [x] **16.1 Backpressure:** a queue-depth limit on the intake API (429 with
   `Retry-After`), per-feed Airflow pools and `max_active_runs`, a `dip_intake_backlog`
   metric and alert
+  Done 2026-11-24: the intake API refuses a feed with 50 files already waiting in landing
+  (`DIP_API_MAX_BACKLOG`; 429, `Retry-After: 60`). `dip_intake_backlog_files` on its
+  `/metrics` (all feeds together: that endpoint names no feeds) and the `IntakeBacklogHigh`
+  alert (over 40 for 30 minutes, promtool-tested). Each feed DAG already runs one at a time
+  (`max_active_runs=1`); rather than a pool per feed, every feed's dbt build shares one
+  `dip_dbt` pool (2 slots, `dbt_pool_slots`), made by Terraform's `airflow_pools` Job, so a
+  burst queues in Airflow instead of in Postgres.
 - [ ] **16.2 Inbound webhooks:** HMAC-signed "file ready" endpoint on the intake API, the
   key in a Kubernetes Secret, replay protection, every call audited
   Waiting on the owner (2026-11-25): how the calls are audited without breaking 24.16's
@@ -588,13 +595,12 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   migration 0004 grants the exporter three of its columns) and `IntakeApiAuthFailures` (the
   API's own `/metrics`, a new scrape job), with promtool tests. Routing waits for 16.3's
   Alertmanager: today they show on Prometheus's `/alerts` page, like the others.
-- [ ] **24.19 pip-audit in CI; Pillow 13.0.0 in the dev extra** (Low): a failing pip-audit step; `pyproject.toml:36`.
+- [x] **24.19 pip-audit in CI; Pillow 13.0.0 in the dev extra** (Low): a failing pip-audit step; `pyproject.toml:36`.
   The Pillow half is already in place (`pyproject.toml` pins `pillow==13.0.0`, and the dev lock
   has it). pip-audit approved by the owner (2026-11-24), CI only.
-- [ ] **24.20 gitleaks in pre-commit and CI** (Low): pinned; `--redact`; one full-history scan.
-  Approved by the owner (2026-11-24), CI only.
-- [ ] **24.21 zizmor on the workflows** (Low): in the `security` workflow.
-  Approved by the owner (2026-11-24), CI only.
+- [x] **24.20 gitleaks in pre-commit and CI** (Low): pinned; `--redact`; one full-history scan.
+  CI only (owner, 2026-11-24): no pre-commit hook. The CI job scans the full history on every run.
+- [x] **24.21 zizmor on the workflows** (Low): in the `security` workflow.
 - [x] **24.22 Digest pins for every image** (Low): `images/airflow/Dockerfile:3`; Postgres and Marquez in `infra/terraform/variables.tf`.
   Done 2026-11-11: the Airflow base, Postgres, Marquez and Marquez web pinned by digest (resolved
   from Docker Hub); `tests/unit/test_image_digests.py` fails on a tag-only image.
@@ -628,14 +634,25 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   and the verdict heading takes only pass, revise or reject. `tests/unit/test_contract_pr_body.py`.
 - [ ] **24.29 Exfiltration and reviewer-injection evals** (Low): canary cases scored on the canary's absence from free text; a reviewer injection case. New recordings **(ask)**.
   Approved by the owner (2026-11-24), under the night's $1.00 recording cap.
-- [ ] **24.30 MCP key rotation** (Low): a rotation schedule; short-lived tokens with an audience before anything is hosted.
+- [x] **24.30 MCP key rotation** (Low): a rotation schedule; short-lived tokens with an audience before anything is hosted.
+  Done 2026-11-24: `var.mcp_key_generation` is a `keepers` of the 8 MCP keys and the run token key,
+  so one new value replaces them all in one apply; the MCP server rolls and the runners' Secrets
+  update together. `docs/keys.md` has the schedule (monthly, at once on a leak, before sharing
+  access), the steps, what it does not rotate, and the short-lived audience-bound tokens a
+  hosted deployment needs instead (with 20.1).
 - [x] **24.31 Per-agent hourly limits that survive a restart** (Low): counted from `ops.audit_log`.
   Done 2026-11-24: `Registry` starts each agent's hourly window (all tools, and per tool) from
   the audit log's allowed calls in the last hour, read once per process (`_seed`), so a restarted
   MCP server does not reset the counts. If they cannot be read, the call is refused (fail
   closed). Migration 0006 lets `dip_mcp` read four audit columns (at, principal, tool, decision),
   and nothing else of the log.
-- [ ] **24.32 Rate and concurrency limits on the HTTP services** (Low): per-key and per-IP limits, uvicorn `--limit-concurrency`, uploads streamed to MinIO (with 16.1).
+- [x] **24.32 Rate and concurrency limits on the HTTP services** (Low): per-key and per-IP limits, uvicorn `--limit-concurrency`, uploads streamed to MinIO (with 16.1).
+  Done 2026-11-24 (`dip/ratelimit.py`): the intake API takes at most 60 uploads a minute per
+  client and 4 at once (429 with `Retry-After`; the 4 bound the memory uploads take); every
+  address with 20 refused keys (401) in a minute gets 429 on the intake API, the MCP server
+  and the approvals page; uvicorn caps open connections on all three (503). Limits are per
+  pod. Not done: streaming an upload to MinIO as it arrives (the conditional put needs the
+  whole object); the in-flight cap bounds memory instead. 16.1's queue-depth limit is next.
 - [x] **24.33 Security headers on the approvals page** (Low): CSP with `frame-ancestors 'none'`, nosniff, no-referrer, no-store on `/api`.
   Done 2026-11-23: every response from `dip/agents/gateway.py` carries a CSP (`default-src 'none'`,
   the page's one inline script and one inline style allowed by SHA-256, `connect-src 'self'`,
@@ -643,11 +660,17 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   are `no-store`. `tests/unit/test_approvals_headers.py`.
 - [x] **24.34 No unauthenticated `/openapi.json` on the intake API** (Low): `openapi_url=None`.
   Done 2026-11-11: `openapi_url=None`; a test checks `/openapi.json`, `/docs` and `/redoc` are 404.
-- [ ] **24.35 Generic errors to callers and the model** (Low): a correlation id back, the full error logged on the server (`mcp_server.py:134`, `gateway.py`).
+- [x] **24.35 Generic errors to callers and the model** (Low): a correlation id back, the full error logged on the server (`mcp_server.py:134`, `gateway.py`).
   The approvals gateway's half, 2026-11-23: an unexpected error answers `internal error (error
   <id>)` and "warehouse not ready" no longer echoes Postgres's message; the full error goes to
-  the server's log under the same id (`tests/unit/test_approvals_errors.py`). The MCP half was
-  approved by the owner (2026-11-24) and is its own PR.
+  the server's log under the same id (`tests/unit/test_approvals_errors.py`). The MCP half,
+  2026-11-24: a tool's unexpected error reaches the model as `internal error (error <id>)` and
+  is logged in full under that id; the errors a tool raises for the model (ValueError,
+  LookupError but not KeyError or IndexError, ApprovalError, ContractError) keep their text
+  (`tests/unit/test_mcp_errors.py`). An approval that fails unexpectedly stores and raises only
+  the id too (`dip/agents/errors.py`, used by both). The id is a hash of the failure, so the same
+  failure gets the same id and a recorded run replays. One incident case met a hidden error (a
+  missing table in the eval database) and was recorded again.
 - [x] **24.36 SFTP sync: size cap and name check** (Low): `st_size` checked before reading; `SAFE_NAME` applied (`sftp_sync.py:101`).
   Done 2026-11-11: the intake API's name rule and a 50 MiB limit (the largest feed's), checked from the listing before
   reading (and the read stops one byte past it); a refused file stays on the server, reported.
@@ -656,7 +679,13 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   `/` or `/healthz` or under `/api/`, and every `/api` route and method answers 401 to five kinds
   of bad token, before it opens a database connection.
 - [ ] **24.38 TLS and encryption at rest in the cluster** (Low): a self-signed CA, Postgres `sslmode=verify-full`, MinIO TLS and SSE; needed before anything is hosted.
-- [ ] **24.39 Model API keys out of Terraform state** (Low): the model-key Secret created with kubectl from the environment, or OpenTofu state encryption (13.5).
+  Part 1, 2026-11-25: one self-signed CA (`infra/terraform/tls.tf`) signs Postgres's
+  certificate; Postgres turns TLS on (1.2 or newer) and its `pg_hba.conf` takes TCP logins only
+  over TLS. libpq's default (`prefer`) takes it, so the Python clients, psql, Airflow and dbt
+  need no change; Marquez's JDBC URL asks for it. `tests/e2e/postgres_tls.py` checks it. Still
+  open: clients checking the certificate (`verify-full`, the CA mounted in every pod), MinIO
+  over HTTPS, and SSE.
+- [x] **24.39 Model API keys out of Terraform state** (Low): the model-key Secret created with kubectl from the environment, or OpenTofu state encryption (13.5).
 - [x] **24.40 IaC scan in CI** (Low): `trivy config infra/` beside the image scan.
   2026-11-11: built in report mode (the `security` workflow's `iac` job, its findings in the job
   summary). Not ticked: it becomes a failing gate on CRITICAL once its first findings are fixed or
@@ -669,6 +698,7 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   remained, all the chart's own: read-only root filesystems on Airflow's containers (KSV-0014)
   and its pod-launcher Role's `pods/exec` (KSV-0053), accepted by path with reasons in
   `.trivyignore.iac.yaml`. Any other finding, including KSV-0014 on our own containers, fails.
+  Accepted by the owner (2026-12-03); both are revisited when the chart is upgraded.
 - [ ] **24.41 Retention and a second backup copy** (Low): MinIO lifecycle rules for `airflow-logs` (per-layer retention is 22.2); optionally a host copy of the newest dump.
   Waiting on the owner (2026-11-24): the delete rule's retention period (proposed 30 days for
   `airflow-logs`) in `docs/OWNER_STEPS.md`.

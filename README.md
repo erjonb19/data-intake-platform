@@ -200,7 +200,7 @@ tested here:
 | `dip-data` | SFTP server, intake API | Vendor channels (Stage 2) |
 | `dip-data` | MCP server | The `reader`, `triage` and `incident` agents' door: Read, Propose and Act tiers behind per-agent keys and policies (Stages 3 to 7) |
 | `dip-data` | Approvals page | Proposals to approve or reject, and the audit log, in a browser (Stage 9, S9.2): `kubectl -n dip-data port-forward svc/approvals 8081`, then http://127.0.0.1:8081 with the token from `terraform output -raw approvals_token`. Its own login (`dip_approver`) can decide but never execute |
-| `dip-airflow` | `agent_chain` DAG | Every 5 minutes, the incident -> triage chain on open incidents, each run its own pod with resource limits (Stage 9, S9.1). Claims are recorded in `ops.agent_run`; with no model key in the `dip-agent-chain` Secret (Terraform `anthropic_api_key` / `gemini_api_key`, default empty) it claims nothing and the DAG stays green, so incidents wait for a key; a claim a dead pod left `running` is taken back after 30 minutes |
+| `dip-airflow` | `agent_chain` DAG | Every 5 minutes, the incident -> triage chain on open incidents, each run its own pod with resource limits (Stage 9, S9.1). Claims are recorded in `ops.agent_run`; with no model key in the `dip-model-keys` Secret (written by `scripts/up.sh` from `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` in its environment, 24.39) it claims nothing and the DAG stays green, so incidents wait for a key; a claim a dead pod left `running` is taken back after 30 minutes |
 | `dip-obs` | Prometheus, Grafana, Marquez | The `observability` profile only (Stage 3) |
 
 ## Repo layout
@@ -304,6 +304,30 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
 - [x] The approvals page sends a strict Content-Security-Policy (its own inline code by hash,
   no framing), nosniff and no-referrer, and its API answers are never cached
   (`dip/agents/gateway.py`, `tests/unit/test_approvals_headers.py`; 24.33)
+- [x] pip-audit checks every Python lock in `requirements/` against the PyPI advisory
+  database on each PR, each push to main and weekly, and fails on any known vulnerability
+  (`.github/workflows/security.yml`, `requirements/audit.txt`; 24.19)
+- [x] gitleaks scans the repository's whole history for secrets on each PR, each push to main and weekly,
+  with redacted output (`.github/workflows/security.yml`, `.gitleaksignore`; 24.20)
+- [x] zizmor audits every workflow on each PR, each push to main and weekly, and fails on a finding; no
+  checkout keeps the job's git credentials except the one job that pushes recordings
+  (`.github/workflows/security.yml`; 24.21)
+- [x] Generic errors: the approvals page and the MCP server answer an unexpected error with an
+  id only, and log the full error under it; errors written for the agent keep their text
+  (`dip/agents/errors.py`, `dip/agents/gateway.py`, `dip/agents/mcp_server.py`; 24.35)
+- [x] Rate and concurrency limits on the HTTP services: uploads per client per minute and
+  in flight on the intake API, 429 for an address that keeps sending bad keys or tokens
+  (intake API, MCP server, approvals page), and a connection cap on each (`dip/ratelimit.py`;
+  24.32)
+- [x] Postgres inside the cluster takes logins only over TLS, with a certificate from the
+  cluster's own CA (`infra/terraform/tls.tf`, `tests/e2e/postgres_tls.py`; 24.38 part 1;
+  clients checking it, MinIO over HTTPS and encryption at rest are still to come)
+- [x] No model key in Terraform's state: `scripts/up.sh` writes `ANTHROPIC_API_KEY` and
+  `GEMINI_API_KEY` from its environment into the `dip-model-keys` Secret, which only the agent
+  runners' pods mount; `TF_VAR_anthropic_api_key` now fails the plan (24.39)
+- [x] Backpressure: the intake API refuses a feed whose landing queue is full (429 with
+  `Retry-After`), the backlog is a metric with an alert, and feed dbt builds share an Airflow
+  pool (`dags/feed_intake.py`, `infra/terraform/airflow.tf`; 16.1)
 - [x] The intake API serves no OpenAPI schema or docs pages (`dip/intake_api.py`; 24.34)
 - [x] Credential files (`*.p12`, any secrets folder, credential JSON, `.netrc`) are gitignored (24.26)
 - [x] No `${{ }}` expression inlined into a workflow's shell script
@@ -353,7 +377,6 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
   `ops.schema_migration`, by the `warehouse-init` Job before the services start; tasks find the
   warehouse current and apply nothing (`dip/migrations.py`, `dip/sql/migrations/`,
   `docs/migrations.md`; 14.3)
-- [ ] Backpressure on a flood of files: not yet built (16.1)
 - [ ] Signed inbound webhooks: not yet built (16.2)
 - [ ] Measured scale: a volume generator, incremental dbt models, partitioned gold tables
   and a benchmark report: not yet built (19.1, 19.2, 19.3)
