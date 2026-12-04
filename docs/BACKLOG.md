@@ -22,11 +22,12 @@ Apache-2.0.
 
 ## Order of work (set by the user on 2026-11-08)
 
-**Owner, 2026-12-03:** first #189 (24.40) and #188 (24.17, 24.29), then the rest of Stage 24
-(24.41, then 24.38's second part), then the numbered list below. Stage 19 runs 19.1 to 19.3
-(19.4 dropped); Stage 16 runs 16.2 and 16.4 (16.3 not now); Stage 20 is not planned; Stage 21
-runs 21.1 and 21.2, each with a short "how it works" section; Stage 15 is not now; Stage 22
-runs 22.1 and 22.2. Stages 17 and 18 stay deferred.
+**Owner's decisions, 2026-12-03 (the order of work stays as below):** Stage 19 runs 19.1 to
+19.3 (19.4 dropped); Stage 16 runs 16.2 and 16.4 (16.3 not now); Stage 20 is not planned;
+Stage 21 runs 21.1 and 21.2, each with a short "how it works" section; Stage 15 is not now;
+Stage 22 runs 22.1 and 22.2; Stages 17 and 18 stay deferred. Claude takes #189 and #188 and
+the rest of Stage 24 (24.41, 24.38's second part) first, as the list above already puts the
+audit's Lows before the numbered stages.
 
 Stage and item numbers never change, because the README checklist and its test look items up
 by number. Work the stages in this order instead:
@@ -266,7 +267,7 @@ Incident: the dropped table (runbook `14-restore.md`).
 
 ## Stage 15: Tracing with Jaeger
 
-**Not now (owner, 2026-11-24, kept 2026-12-03):** Jaeger is a new service, under the 12 GB
+**Not now (owner, 2026-12-03):** Jaeger is a new service, under the 12 GB
 memory rule and the owner's OK. Until then the agents' steps stay in the database trace rows
 (`ops.trace_span`, `ops.model_call`, `ops.audit_log`).
 
@@ -318,7 +319,7 @@ Incident: the flood (runbook `15-flood.md`).
   laptop measured and reported, with a webhook receiver (a small local sink
   that opens or annotates an `ops.incident`), so "a run fails, a contract breaks, an eval
   drops" each reaches a receiver; an alert on the nightly eval result
-  Not now (owner, 2026-11-24, kept 2026-12-03): Alertmanager is a new service, under the 12 GB
+  Not now (owner, 2026-12-03): Alertmanager is a new service, under the 12 GB
   memory rule and the owner's OK. The alerts fire today and show on Prometheus's `/alerts`
   page; only their delivery waits.
 - [ ] **16.4 SLOs and error budgets.** Two or three service level objectives in

@@ -31,21 +31,23 @@ Select-String -Path infra/terraform/terraform.tfstate* -Pattern "sk-ant-", "AIza
 **Check.** The last command prints nothing. Set the key again (`$env:ANTHROPIC_API_KEY`) only
 when you next want the agents to run live.
 
-### [ ] Decide: Dependabot #199 brings three packages the repo has never had
+### [ ] Decide: Dependabot #199 brings two packages the repo has never had
 
-**Why.** #199 groups 52 Python updates. Three of them now require a package that is not in
-any lock yet, so the install fails: `python-dateutil` 4.0 needs `tzdata`, `deepdiff` 9.2 needs
-`cachebox`, and `importlib-metadata` 10.2 needs `lazy-importer`. A new dependency needs your
-OK (CLAUDE.md directive 11). The lock check also fails, because the locks resolve only
-releases before `requirements/cutoff.timestamp` (2026-11-04), and these are newer.
+**Why.** #199 groups 52 Python updates. Two of them now require a package that no lock has,
+so the install fails: `deepdiff` 9.2.1 needs `cachebox` (6.1.2 or newer, below 7) and
+`importlib-metadata` 10.2.0 needs `lazy-importer` (on Python before 3.15). A new dependency
+needs your OK (CLAUDE.md directive 11). A third, `python-dateutil` 4.0.0, now needs `tzdata` on
+every platform; `tzdata` is already locked, for Windows only. Separately, the lock check fails
+because some of the updates (fastapi 0.165.0, for one) are newer than the locks' cutoff
+(`requirements/cutoff.timestamp`, 2026-11-04).
 
-**Claude recommends:** OK `tzdata` (the Python packaging team's IANA time zone data). Check
-`cachebox` and `lazy-importer` on PyPI before saying yes; Claude has not verified who
-publishes them. Then one PR moves the cutoff (`python scripts/lock.py --refresh`), takes the
-group's updates and re-checks every lock with pip-audit. Or keep the three at their current
-major versions with Dependabot ignore rules, and take the rest.
+**Claude recommends:** do not OK `lazy-importer` as it stands: version 0.1.0 on PyPI names no
+author and no project URL. Check `cachebox` on PyPI too. Then either OK both and take the group
+in one PR that moves the cutoff (`python scripts/lock.py --refresh`) and re-checks every lock
+with pip-audit, or keep `deepdiff` and `importlib-metadata` below those versions with
+Dependabot ignore rules and take the other 50.
 
-Reply in chat: "#199 OK all three", "#199 OK tzdata only, pin the other two", or "#199 hold".
+Reply in chat: "#199 OK both", "#199 pin deepdiff and importlib-metadata", or "#199 hold".
 
 ### [ ] Decide: the Anthropic SDK 1.x to 2.x (Dependabot #200)
 
@@ -162,7 +164,7 @@ Upload the video wherever you keep it and tell Claude the link; it goes into the
 - **22.1:** approved.
 - **Stage 20:** 20.1 (Keycloak) no; 20.1 to 20.5 not planned.
 - **Stages 15, 16.3, 17, 18:** not now (17 and 18 stay deferred).
-- **Dependabot #198:** merge when green (merged 2026-12-03).
+- **Dependabot #198:** merge if green, fix or write up #199 and #200. (#198 merged.)
 
 ### [x] pip-audit, gitleaks and zizmor are required checks on `main` (owner, 2026-11-29)
 
