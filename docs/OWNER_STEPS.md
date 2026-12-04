@@ -155,12 +155,21 @@ Upload the video wherever you keep it and tell Claude the link; it goes into the
 - **24.41:** yes, a 30-day lifecycle rule on `airflow-logs` only.
 - **16.2:** option b (webhook calls written to MinIO, audited by the next `sftp_sync` run).
 - **16.4:** provisional targets, each labeled "provisional, from the E2E on a GitHub runner".
-- **22.2:** as recommended; no retention periods for now, so no scheduled purge.
+- **22.2:** as recommended; no retention periods for now, so no scheduled purge. Changed the
+  same day: first a short decision record (forget requests are the one exception to "raw is
+  immutable", why, and how the old and new file hashes are tracked), shown to the owner before
+  any code.
 - **#189 (24.40):** KSV-0014 and KSV-0053 accepted as written, scoped to the vendored Airflow
   chart; each entry says to revisit them when the chart is upgraded.
 - **#188 (24.17, 24.29):** hold released; one $0 Gemini retry of `renamed_column`.
-- **Stage 19:** 19.1 to 19.3 on GitHub runners at $0; 19.4 dropped.
-- **21.1, 21.2:** build them, each with a short "how it works" section.
+- **Stage 19:** 19.1 and 19.3 on GitHub runners at $0; 19.4 dropped. Changed the same day:
+  19.2 is held, the owner writes its core.
+- **21.1, 21.2:** first "build them, each with a short how it works section"; changed the same
+  day: held, the owner writes the core of both. For 19.2, 21.1 and 21.2, Claude writes a
+  one-page brief each (goal, files involved, "done when" as a test the owner can run), then
+  stops, and reviews what the owner writes.
+- **Reporting:** results as the command, its real output, the new tests, and what was not run
+  and why; a short handoff note at the end of a session.
 - **22.1:** approved.
 - **Stage 20:** 20.1 (Keycloak) no; 20.1 to 20.5 not planned.
 - **Stages 15, 16.3, 17, 18:** not now (17 and 18 stay deferred).

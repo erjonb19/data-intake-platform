@@ -22,10 +22,12 @@ Apache-2.0.
 
 ## Order of work (set by the user on 2026-11-08)
 
-**Owner's decisions, 2026-12-03 (the order of work stays as below):** Stage 19 runs 19.1 to
-19.3 (19.4 dropped); Stage 16 runs 16.2 and 16.4 (16.3 not now); Stage 20 is not planned;
-Stage 21 runs 21.1 and 21.2, each with a short "how it works" section; Stage 15 is not now;
-Stage 22 runs 22.1 and 22.2; Stages 17 and 18 stay deferred. Claude takes #189 and #188 and
+**Owner's decisions, 2026-12-03 (the order of work stays as below):** Stage 19 runs 19.1 and
+19.3 (19.2 held for the owner, 19.4 dropped); Stage 16 runs 16.2 and 16.4 (16.3 not now);
+Stage 20 is not planned; Stage 21's two items are held for the owner, who writes their core
+(Claude writes a one-page brief for each of 19.2, 21.1 and 21.2 and reviews the owner's code);
+Stage 15 is not now; Stage 22 runs 22.1, and 22.2 after the owner has seen its decision record;
+Stages 17 and 18 stay deferred. Claude takes #189 and #188 and
 the rest of Stage 24 (24.41, 24.38's second part) first, as the list above already puts the
 audit's Lows before the numbered stages.
 
@@ -386,6 +388,8 @@ Incident: the first bottleneck the load test finds (write-up in `docs/incidents.
   (claims, eligibility) become incremental with unique keys; gold claims are partitioned
   by service month (Postgres declarative partitioning); a test that rerunning one day's
   files changes nothing (idempotent)
+  Held (owner, 2026-12-03): the owner writes its core. Claude writes a one-page brief
+  (`docs/briefs/19.2.md`) and reviews the owner's code.
 - [ ] **19.3 Load test and benchmark report:** a `scale` job in the proof workflow
   (`workflow_dispatch`, no model calls, $0) that runs 100k and then 1M members on a fresh
   kind cluster and records throughput, latency and peak memory; `docs/benchmarks.md` with
@@ -442,11 +446,15 @@ Incident: a breaking change the check catches (write-up in `docs/incidents.md`).
 - [ ] **21.1 Versioned contracts:** a semantic `version` in every contract and a changelog per
   contract; a test that any change to a contract file changes its version; the version a file
   was checked against is recorded with the file
+  Held (owner, 2026-12-03): the owner writes its core. Claude writes a one-page brief
+  (`docs/briefs/21.1.md`) and reviews the owner's code.
 - [ ] **21.2 Breaking-change check in CI:** compare a PR's contracts with `main`'s and classify
   each change (a removed or renamed column, a narrowed type or a tightened rule is breaking;
   a new optional column is not); for a breaking change, use the dbt manifest to list the
   dependent models, and fail unless the major version is bumped and those models change in
   the same PR
+  Held (owner, 2026-12-03): the owner writes its core. Claude writes a one-page brief
+  (`docs/briefs/21.2.md`) and reviews the owner's code.
 
 ## Stage 22: The connected platform and the member data lifecycle
 
@@ -474,6 +482,9 @@ Incident: a copy of a member's data the first deletion run missed, found by its 
   with the member's pseudonym; one audit row with the member id hashed. Backups are not edited:
   the request is done once the last older dump is pruned. Retention: none for now, so no
   scheduled purge.
+  Changed the same day (owner): before any code, a short decision record (`docs/decisions/22.2-forget.md`):
+  forget requests are the one exception to "raw is immutable", why, and how the old and new
+  file hashes are tracked. The owner sees it first.
 
 ## Stage 23: Showcase
 
