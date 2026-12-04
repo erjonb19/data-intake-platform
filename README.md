@@ -379,8 +379,8 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
   warehouse current and apply nothing (`dip/migrations.py`, `dip/sql/migrations/`,
   `docs/migrations.md`; 14.3)
 - [ ] Signed inbound webhooks: not yet built (16.2)
-- [ ] Measured scale: a volume generator, incremental dbt models, partitioned gold tables
-  and a benchmark report: not yet built (19.1, 19.2, 19.3)
+- [ ] Measured scale: incremental dbt models, partitioned gold tables and a benchmark
+  report: not yet built (19.2, 19.3)
 - [ ] Versioned contracts, with a CI check that fails a breaking change: not yet built
   (21.1, 21.2)
 - [ ] A member's data deleted from every layer, with an audit trail: not yet built (22.2)
