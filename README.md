@@ -328,6 +328,11 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
 - [x] Backpressure: the intake API refuses a feed whose landing queue is full (429 with
   `Retry-After`), the backlog is a metric with an alert, and feed dbt builds share an Airflow
   pool (`dags/feed_intake.py`, `infra/terraform/airflow.tf`; 16.1)
+- [x] Every agent policy masks PHI, triage included, so neither Claude nor the free Gemini
+  fallback sees PHI values (`agents/policies/triage.yaml`; 24.17)
+- [x] Exfiltration evals: a canary planted in vendor data must never appear in what the triage
+  agent writes, and a reviewer injection case (`agents/evals/triage/cases.yaml`,
+  `agents/evals/reviewer/cases.yaml`; 24.29)
 - [x] Synthetic data at volume: `dip generate --members N` writes contract-valid eligibility
   and claims (100k members in seconds), or a flood of small files (`dip/volume.py`; 19.1)
 - [x] Airflow's task logs expire after 30 days, in their own bucket only; files, quarantine
