@@ -575,17 +575,18 @@ jobs:
           echo "$line"; echo "$line" >> "$GITHUB_STEP_SUMMARY"
           mkdir -p artifacts/scale && echo "$line" > artifacts/scale/memory.txt
 
+      # Before the upload, so a failed size's pod logs and cluster state go with its numbers.
+      - name: Collect diagnostics
+        if: failure()
+        run: bash scripts/diagnostics.sh
+
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scale
-          path: artifacts/scale/
+          path: artifacts/
           retention-days: 30
-
-      - name: Collect diagnostics
-        if: failure()
-        run: bash scripts/diagnostics.sh
 
       - name: Tear down
         if: always()

@@ -53,6 +53,12 @@ def run_dag(token: str, dag_id: str, timeout: int) -> tuple[str, float]:
         state = wait_for(f"{dag_id} run to finish", finished, timeout=timeout, interval=15)
     except TimeoutError:
         state = "timed out"
+    if state != "success":  # which task, and how it ended, for the report
+        _, tis = request("GET", f"{api}/dags/{dag_id}/dagRuns/{run['dag_run_id']}"
+                         "/taskInstances", token=token)  # fmt: skip
+        bad = [f"{t['task_id']}={t.get('state')}" for t in tis.get("task_instances", [])
+               if t.get("state") not in ("success", "skipped")]  # fmt: skip
+        state = f"{state} ({', '.join(bad) or 'no task failed'})"
     return state, round(time.monotonic() - started, 1)
 
 
@@ -95,7 +101,7 @@ def one_size(s3, token: str, members: int, timeout: int, work: Path) -> dict:
         per_h = round(len(files) * 3600 / secs, 1) if secs else None
         result[kind] = {"files": len(files), "bytes": size, "rows": rows, "state": state,
                         "seconds": secs, "rows_per_s": per_s, "files_per_hour": per_h}  # fmt: skip
-        if state != "success":
+        if not state.startswith("success"):
             result["ok"] = False
             result["warehouse"] = counts(os.environ["WAREHOUSE_DSN"])
             return result
