@@ -13,8 +13,9 @@ What it writes, under OUT:
 - `elig_<date>.csv`: one full eligibility file, every member (the feed sends full files).
 - `claims_<date>_<nnnn>.csv`: the claims, split into files of `--claims-per-file` lines, the
   size of a vendor's daily drop.
-- with `--flood N`: instead of claims of that size, N small claims files (`--claims-per-file`
-  lines each), to fill a feed's landing queue at once.
+- with `--flood N`: instead of claims of that size, N small claims files (100 lines each
+  unless `--claims-per-file` says otherwise), to fill a feed's landing queue at once. It
+  stops early, with fewer files, if the members' claims run out first.
 
     python -m dip generate --members 100000 --out data/volume/100k
 """
@@ -89,7 +90,7 @@ def members(count: int, as_of: date, seed: int = 19) -> tuple[bytes, list[Member
 
 
 def claim_lines(people: list[Member], as_of: date, seed: int = 19) -> Iterator[tuple]:
-    """About 2.5 claim lines per member, each inside the member's coverage and on or before
+    """About 2 claim lines per member, each inside the member's coverage and on or before
     `as_of`, with amounts the pack's DQ tests accept."""
     rng = random.Random(f"claims:{seed}")
     for m in people:

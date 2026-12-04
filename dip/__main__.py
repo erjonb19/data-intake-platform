@@ -48,7 +48,7 @@
                                score the contract author on agents/evals/contract_author
                                (DIP_EVAL_DSN: a throwaway database); replays recordings by
                                default. Every eval file is generated and invented
-  generate --members N --out DIR [--claims-per-file K] [--flood F] [--date YYYY-MM-DD]
+  generate --members N --out DIR [--claims-per-file K] [--flood F] [--date YYYY-MM-DD] [--seed S]
                                synthetic eligibility and claims at volume (19.1, dip/volume.py)
   break SCENARIO GOOD OUT [--arg k=v ...]
                                write a named breakage of a good file (dip/breakages.py:
@@ -772,7 +772,12 @@ def main(argv: list[str] | None = None) -> int:
     gen = sub.add_parser("generate")
     gen.add_argument("--members", type=int, required=True)
     gen.add_argument("--out", type=Path, required=True)
-    gen.add_argument("--claims-per-file", type=int, default=50_000)
+    gen.add_argument(
+        "--claims-per-file",
+        type=int,
+        default=None,
+        help="claims lines per file (default 50,000; 100 with --flood)",
+    )
     gen.add_argument("--flood", type=int, default=0, help="this many small claims files only")
     gen.add_argument(
         "--date",
@@ -942,11 +947,15 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "generate":
         from dip.volume import generate
 
-        if args.members < 1 or args.claims_per_file < 1 or args.flood < 0:
+        per_file = args.claims_per_file or (100 if args.flood else 50_000)
+        if args.members < 1 or per_file < 1 or args.flood < 0:
             parser.error("--members and --claims-per-file are at least 1; --flood at least 0")
-        as_of = args.date or datetime.now(UTC).date()
-        print(json.dumps(generate(args.members, args.out, as_of, args.claims_per_file,
-                                  args.flood, args.seed)))  # fmt: skip
+        today = datetime.now(UTC).date()
+        as_of = args.date or today
+        if as_of > today:  # the intake would quarantine every file (FILE.NAME_DATE)
+            parser.error("--date cannot be in the future")
+        print(json.dumps(generate(args.members, args.out, as_of, per_file, args.flood,
+                                  args.seed)))  # fmt: skip
         return 0
     elif args.command == "break":
         from dip.breakages import SCENARIOS, apply

@@ -373,7 +373,7 @@ Incident: the first bottleneck the load test finds (write-up in `docs/incidents.
   pack's DQ rules (`tests/unit/test_volume.py`). Not Synthea itself: it cannot make a million
   patients on a runner, so the rows are drawn from a seeded generator (same arguments, same
   bytes). `--flood N` writes N small claims files; there is no `dip drill flood` command, so
-  the flood lives here. 100k members: 2.5 s, 41 MB on the laptop.
+  the flood lives here. 100k members: 2.5 s, 41 MB of files in all, on the laptop.
 - [ ] **19.2 Incremental dbt models and partitioned gold tables:** the large models
   (claims, eligibility) become incremental with unique keys; gold claims are partitioned
   by service month (Postgres declarative partitioning); a test that rerunning one day's
