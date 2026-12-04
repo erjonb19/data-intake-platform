@@ -328,6 +328,8 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
 - [x] Backpressure: the intake API refuses a feed whose landing queue is full (429 with
   `Retry-After`), the backlog is a metric with an alert, and feed dbt builds share an Airflow
   pool (`dags/feed_intake.py`, `infra/terraform/airflow.tf`; 16.1)
+- [x] Synthetic data at volume: `dip generate --members N` writes contract-valid eligibility
+  and claims (100k members in seconds), or a flood of small files (`dip/volume.py`; 19.1)
 - [x] Airflow's task logs expire after 30 days, in their own bucket only; files, quarantine
   and backups are kept (`infra/terraform/minio.tf`, `tests/e2e/log_retention.py`; 24.41)
 - [x] The intake API serves no OpenAPI schema or docs pages (`dip/intake_api.py`; 24.34)
@@ -380,8 +382,8 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
   warehouse current and apply nothing (`dip/migrations.py`, `dip/sql/migrations/`,
   `docs/migrations.md`; 14.3)
 - [ ] Signed inbound webhooks: not yet built (16.2)
-- [ ] Measured scale: a volume generator, incremental dbt models, partitioned gold tables
-  and a benchmark report: not yet built (19.1, 19.2, 19.3)
+- [ ] Measured scale: incremental dbt models, partitioned gold tables and a benchmark
+  report: not yet built (19.2, 19.3)
 - [ ] Versioned contracts, with a CI check that fails a breaking change: not yet built
   (21.1, 21.2)
 - [ ] A member's data deleted from every layer, with an audit trail: not yet built (22.2)
