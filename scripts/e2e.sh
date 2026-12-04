@@ -69,6 +69,11 @@ wait_port "$API_PORT"
 # Stage 1+: the table-driven file-feed cases (tests/e2e/cases.yaml).
 "$py" "$REPO_ROOT/tests/e2e/run.py"
 
+# 16.2: a signed "file ready" webhook accepted once, a replay and a bad signature refused, all
+# three audited by sftp_sync into ops.audit_log. Here, before any drill restarts the intake
+# API under its port-forward.
+"$py" "$REPO_ROOT/tests/e2e/webhooks.py"
+
 # Stage 3: the observability profile, when deployed (CI's E2E deploys it).
 if tf output -json profiles | grep -q '"observability"'; then
   PROM_PORT="${PROM_PORT:-9090}"
@@ -174,10 +179,6 @@ KUBECONFIG="$kubeconfig" "$py" "$REPO_ROOT/tests/e2e/pod_security.py"
 # 24.16: the NetworkPolicies are enforced: a pod outside the platform's namespaces cannot
 # reach Postgres or MinIO, and a pod labelled as an Airflow task pod can.
 KUBECONFIG="$kubeconfig" "$py" "$REPO_ROOT/tests/e2e/network_policy.py"
-
-# 16.2: a signed "file ready" webhook accepted once, a replay and a bad signature refused, all
-# three audited by sftp_sync into ops.audit_log.
-"$py" "$REPO_ROOT/tests/e2e/webhooks.py"
 
 # 24.38: Postgres takes TCP logins only over TLS, and its certificate checks out against the
 # cluster's CA for localhost.

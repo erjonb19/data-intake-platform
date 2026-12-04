@@ -35,6 +35,9 @@ def post(body: bytes, ts: str, sig: str) -> int:
             return resp.status
     except urllib.error.HTTPError as exc:
         return exc.code
+    except urllib.error.URLError as exc:  # the API unreachable: a failure, not a crash
+        print(f"intake API unreachable: {exc}", file=sys.stderr)
+        return 0
 
 
 def main() -> int:
@@ -50,9 +53,9 @@ def main() -> int:
         before = cur.fetchone()[0]
     body = json.dumps({"filename": "elig_webhook_check.csv"}).encode()
     ts = str(int(time.time()))
-    good = sign(key, ts, body)
+    good = sign(key, ts, FEED, body)
     calls = (("signed call", post(body, ts, good), 202), ("replay", post(body, ts, good), 409),
-             ("bad signature", post(body, ts, sign("wrong", ts, body)), 401))  # fmt: skip
+             ("bad signature", post(body, ts, sign("wrong", ts, FEED, body)), 401))  # fmt: skip
     for what, got, want in calls:
         if got != want:
             failures.append(f"webhook {what}: HTTP {got}, expected {want}")

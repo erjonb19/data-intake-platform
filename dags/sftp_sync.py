@@ -120,25 +120,32 @@ def sftp_sync():
         print(f"webhook feeds to trigger: {feeds}")
         return feeds
 
-    @task
-    def dag_ids(result: dict, webhook_feeds: list[str]) -> list[str]:
+    # all_done: files moved over SFTP are triggered even if the webhook audit failed;
+    # check_accounts then fails the run.
+    @task(trigger_rule="all_done")
+    def dag_ids(result: dict | None, webhook_feeds: list[str] | None) -> list[str]:
         from dip.contracts import dag_id_for, load_contracts
 
         contracts = load_contracts()
-        called = [dag_id_for(f) for f in webhook_feeds if f in contracts
+        called = [dag_id_for(f) for f in webhook_feeds or [] if f in contracts
                   and contracts[f].format_type in ("csv", "excel", "pdf", "x12")]  # fmt: skip
-        return sorted(set(result["dag_ids"]) | set(called))
+        return sorted(set((result or {}).get("dag_ids", [])) | set(called))
 
     @task(trigger_rule="all_done")
-    def check_accounts(result: dict) -> None:
+    def check_accounts(result: dict | None, webhook_feeds: list[str] | None) -> None:
+        if result is None:
+            raise RuntimeError("the SFTP sync failed (see the sync task's log)")
         if result["failed"]:
             raise RuntimeError(f"accounts that failed to sync: {result['failed']}")
+        if webhook_feeds is None:
+            raise RuntimeError("the webhook audit failed (see the webhooks task's log)")
 
     result = sync()
+    hooks = webhooks()
     triggers = TriggerDagRunOperator.partial(task_id="trigger_intake").expand(
-        trigger_dag_id=dag_ids(result, webhooks())
+        trigger_dag_id=dag_ids(result, hooks)
     )
-    triggers >> check_accounts(result)
+    triggers >> check_accounts(result, hooks)
 
 
 sftp_sync()

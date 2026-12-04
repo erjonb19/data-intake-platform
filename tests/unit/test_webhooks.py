@@ -32,7 +32,7 @@ def _app(tmp: Path) -> tuple[TestClient, LocalStore]:
 def _post(c: TestClient, body: bytes, ts: str | None = None, sig: str | None = None,
           key: str = HOOK, feed: str = FEED):  # fmt: skip
     ts = ts or str(int(time.time()))
-    sig = sig or webhooks.sign(key, ts, body)
+    sig = sig or webhooks.sign(key, ts, feed, body)
     return c.post(f"/v1/feeds/{feed}/ready", content=body,
                   headers={"Authorization": f"Bearer {KEY}", "X-DIP-Timestamp": ts,
                            "X-DIP-Signature": sig})  # fmt: skip
@@ -40,7 +40,8 @@ def _post(c: TestClient, body: bytes, ts: str | None = None, sig: str | None = N
 
 def _events(store: LocalStore) -> list[dict]:
     return [json.loads(store.get(BUCKET_LANDING, k))
-            for k in sorted(store.list(BUCKET_LANDING, webhooks.PREFIX))]  # fmt: skip
+            for k in sorted(store.list(BUCKET_LANDING, webhooks.PREFIX))
+            if not k.startswith(webhooks.SEEN)]  # fmt: skip
 
 
 BODY = json.dumps({"filename": "elig_20261203.csv"}).encode()
@@ -116,7 +117,33 @@ def test_the_audit_writes_one_row_per_call_and_names_accepted_feeds(tmp_path):
         ("vendor:vendor", webhooks.TOOL, "allowed"),
         ("vendor:vendor", webhooks.TOOL, "denied"),
     ]
-    assert store.list(BUCKET_LANDING, webhooks.PREFIX) == []  # audited, so removed
+    # audited, so removed; only the replay guard stays, while its timestamp is in the window
+    assert all(k.startswith(webhooks.SEEN) for k in store.list(BUCKET_LANDING, webhooks.PREFIX))
+    webhooks.audit_events(store, conn, now=time.time() + 3 * webhooks.WINDOW_SECONDS)
+    assert store.list(BUCKET_LANDING, webhooks.PREFIX) == []
+
+
+def test_a_replay_after_the_audit_is_still_refused(tmp_path):
+    c, store = _app(tmp_path)
+    ts = str(int(time.time()))
+    assert _post(c, BODY, ts).status_code == 202
+    webhooks.audit_events(store, _Conn())  # sftp_sync ran in between
+    assert _post(c, BODY, ts).status_code == 409
+
+
+def test_the_signature_covers_the_feed(tmp_path):
+    c, _ = _app(tmp_path)
+    ts = str(int(time.time()))
+    signed_for_claims = webhooks.sign(HOOK, ts, "healthcare.claims", BODY)
+    assert _post(c, BODY, ts, sig=signed_for_claims).status_code == 401
+
+
+def test_an_oversized_body_is_413_and_a_strange_timestamp_401(tmp_path):
+    c, _ = _app(tmp_path)
+    assert _post(c, json.dumps({"filename": "x" * 5000}).encode()).status_code == 413
+    # "²".isdigit() is true; the check takes ASCII digits only (no HTTP client sends it)
+    reason = webhooks.check(HOOK, "²", "sha256=" + "0" * 64, FEED, BODY, time.time())
+    assert reason == "X-DIP-Timestamp must be unix seconds"
 
 
 def test_the_agent_denial_metric_leaves_vendors_out():

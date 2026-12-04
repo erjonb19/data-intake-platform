@@ -303,9 +303,10 @@ Incident: the flood (runbook `15-flood.md`).
   key in a Kubernetes Secret, replay protection, every call audited
   Decided (owner, 2026-12-03): option b, no new network flow.
   Done 2026-12-03 (`dip/webhooks.py`): `POST /v1/feeds/<feed>/ready` with the client's API key
-  and an HMAC-SHA256 signature over the timestamp and body, under a per-client webhook key
-  (Terraform, in the intake API's Secret; output `intake_webhook_keys`). A timestamp more than
-  5 minutes off, or the same signed call twice, is refused. Every call, accepted or refused,
+  and an HMAC-SHA256 signature over the timestamp, the feed and the body, under a per-client
+  webhook key (Terraform, in the intake API's Secret; output `intake_webhook_keys`). A timestamp
+  more than 5 minutes off, or the same signed call twice (a guard that outlives the audit), is
+  refused; the body is capped at 4096 bytes and calls count against the client's rate. Every call, accepted or refused,
   is written to `landing/_webhooks/`; `sftp_sync` audits each into `ops.audit_log`
   (`vendor:<client>`, `webhook.file_ready`) and triggers the feeds accepted calls named. The
   agents' refused-call alert leaves vendors out. `sftp_sync` is scheduled every 10 minutes but

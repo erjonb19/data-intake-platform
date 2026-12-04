@@ -227,41 +227,48 @@ def create_app(
             raise HTTPException(403, f"client {client.name!r} may not send {feed!r}")
         if feed not in contracts:
             raise HTTPException(404, f"no contract for feed {feed!r}")
-        body = await request.body()
+        # The client's upload rate (24.32) counts these too: each call writes an object.
+        if not per_client.hit(client.name):
+            refused["rate_limited"] += 1
+            wait = str(per_client.retry_after(client.name) or 60)
+            raise HTTPException(
+                429, f"over {rate_per_minute} calls a minute", {"Retry-After": wait}
+            )
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > webhooks.MAX_BODY:
+            raise HTTPException(413, f"over the {webhooks.MAX_BODY}-byte limit")
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > webhooks.MAX_BODY:
+                raise HTTPException(413, f"over the {webhooks.MAX_BODY}-byte limit")
+        raw = bytes(body)
         now = webhooks.now_utc()
         filename = None
-        reason = None
-        if len(body) > 4096:
-            reason = "the body is over 4096 bytes"
-        else:
-            try:
-                filename = json.loads(body).get("filename")
-            except (ValueError, AttributeError):
-                reason = 'the body must be JSON: {"filename": "<a file name>"}'
-            if not reason and (not isinstance(filename, str) or not SAFE_NAME.match(filename)
-                               or ".." in filename):  # fmt: skip
-                reason = "filename: letters, digits, '.', '_' and '-' only"
-        reason = reason or webhooks.check((webhook_keys or {}).get(client.name), x_dip_timestamp,
-                                          x_dip_signature, body, now.timestamp())  # fmt: skip
+        reason, status = None, 401
+        try:
+            filename = json.loads(raw).get("filename")
+        except (ValueError, AttributeError):
+            reason, status = 'the body must be JSON: {"filename": "<a file name>"}', 422
+        if not reason and (not isinstance(filename, str) or not SAFE_NAME.match(filename)
+                           or ".." in filename):  # fmt: skip
+            reason, status = "filename: letters, digits, '.', '_' and '-' only", 422
         if not reason:
-            key = webhooks.event_key(feed, x_dip_timestamp or "", x_dip_signature, True, now)
-            try:  # conditional: the same signed call twice finds its name taken (a replay)
-                store.put(BUCKET_LANDING, key, webhooks.event(client.name, feed, filename,
-                          None, now), if_absent=True)  # fmt: skip
-                return JSONResponse({"feed": feed, "filename": filename, "accepted": True},
-                                    status_code=202)  # fmt: skip
+            reason = webhooks.check((webhook_keys or {}).get(client.name), x_dip_timestamp,
+                                    x_dip_signature, feed, raw, now.timestamp())  # fmt: skip
+        if not reason:
+            try:  # the replay guard: the same signed call again finds it taken
+                store.put(BUCKET_LANDING, webhooks.seen_key(x_dip_timestamp, x_dip_signature),
+                          b"", if_absent=True)  # fmt: skip
             except FileExistsError:
-                reason = "this signed call was already received (a replay)"
-        refused["webhook_refused"] += 1
-        key = webhooks.event_key(feed, x_dip_timestamp or "", x_dip_signature, False, now)
+                reason, status = "this signed call was already received (a replay)", 409
+        accepted = reason is None
+        key = webhooks.event_key(feed, accepted, now, x_dip_signature or "")
         store.put(BUCKET_LANDING, key, webhooks.event(client.name, feed, filename, reason, now))
-        status = (
-            409
-            if "replay" in reason
-            else 401
-            if "signature" in reason or "X-DIP" in reason or "webhook key" in reason
-            else 422
-        )
+        if accepted:
+            return JSONResponse({"feed": feed, "filename": filename, "accepted": True},
+                                status_code=202)  # fmt: skip
+        refused["webhook_refused"] += 1
         raise HTTPException(status, reason)
 
     return app
