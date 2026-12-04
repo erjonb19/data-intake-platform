@@ -328,6 +328,8 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
 - [x] Backpressure: the intake API refuses a feed whose landing queue is full (429 with
   `Retry-After`), the backlog is a metric with an alert, and feed dbt builds share an Airflow
   pool (`dags/feed_intake.py`, `infra/terraform/airflow.tf`; 16.1)
+- [x] Airflow's task logs expire after 30 days, in their own bucket only; files, quarantine
+  and backups are kept (`infra/terraform/minio.tf`, `tests/e2e/log_retention.py`; 24.41)
 - [x] The intake API serves no OpenAPI schema or docs pages (`dip/intake_api.py`; 24.34)
 - [x] Credential files (`*.p12`, any secrets folder, credential JSON, `.netrc`) are gitignored (24.26)
 - [x] No `${{ }}` expression inlined into a workflow's shell script
