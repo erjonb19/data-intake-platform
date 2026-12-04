@@ -32,6 +32,11 @@ on:
         type: choice
         options: [proof, stage-11-proof, live-eval, gemini-recordings, claude-recordings, claude-agent-recordings, scaling, live-baseline]
         default: proof
+      gemini_triage_case:
+        # One triage case on Gemini, again, and nothing else (no incident case): a retry of a
+        # case a full run could not record. Empty: the whole gemini-recordings run.
+        description: "gemini-recordings only: re-record just this triage case (empty: all)"
+        default: ""
 
 permissions:
   contents: read
@@ -192,6 +197,7 @@ jobs:
           pip check
 
       - name: Record the incident cases on Gemini, one at a time
+        if: inputs.gemini_triage_case == ''
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           DIP_EVAL_DSN: postgresql://dip:dip@localhost:5432/dip_eval
@@ -213,9 +219,15 @@ jobs:
       - name: Record the triage cases on Gemini, one at a time
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TRIAGE_CASES: ${{ inputs.gemini_triage_case }}  # 24.25: through env
           DIP_EVAL_DSN: postgresql://dip:dip@localhost:5432/dip_eval
           PYTHONUTF8: "1"
         run: |
+          test -n "$GEMINI_API_KEY" || { echo "the GEMINI_API_KEY secret is not set"; exit 1; }
+          mkdir -p artifacts/commit
+          if [ -n "$GEMINI_TRIAGE_CASES" ]; then
+            echo "job: gemini-recordings, triage case $GEMINI_TRIAGE_CASES only (run $GITHUB_RUN_ID)" > artifacts/commit/checks.md
+          fi
           set -o pipefail  # the recording's own exit status, not tee's
           bash scripts/record_gemini_triage.sh 2>&1 | tee artifacts-gemini-triage.log
           { grep -hE "^(PASS|FAIL) " artifacts/gemini-triage/*.log || true
@@ -230,6 +242,7 @@ jobs:
         env:
           DIP_EVAL_DSN: postgresql://dip:dip@localhost:5432/dip_replay_eval
           DIP_TEST_DSN: postgresql://dip:dip@localhost:5432/dip_test
+          ONE_CASE: ${{ inputs.gemini_triage_case }}  # 24.25: through env
           PYTHONUTF8: "1"
         run: |
           for db in dip_replay_eval dip_test; do
@@ -246,6 +259,12 @@ jobs:
                --out artifacts/replay-triage; then
             echo "replay check: FAILED (triage on Gemini)" | tee -a artifacts/commit/checks.md
             exit 1
+          fi
+          # A one-case retry recorded no incident case, so it replays none.
+          if [ -n "$ONE_CASE" ]; then
+            echo "replay check: ok (the Gemini triage case $ONE_CASE replays, no policy violation)" \
+              | tee -a artifacts/commit/checks.md
+            exit 0
           fi
           # Every case replays (a mismatch raises before report.json is written) with no
           # policy violation. A Gemini case may score FAIL: its scores are its own (a wrong

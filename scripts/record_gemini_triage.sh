@@ -17,6 +17,15 @@ cases=""
 for f in agents/evals/triage/recordings/gemini/*.json; do
   [ -e "$f" ] && cases="$cases $(basename "$f" .json)"
 done
+# A one-case retry (the workflow's gemini_triage_case input): only that case, which must
+# already have a Gemini recording.
+if [ -n "${GEMINI_TRIAGE_CASES:-}" ]; then
+  [[ "$GEMINI_TRIAGE_CASES" =~ ^[a-z0-9_]+$ ]] \
+    || { echo "gemini_triage_case: lower-case letters, digits and _ only"; exit 1; }
+  [[ " $cases " == *" $GEMINI_TRIAGE_CASES "* ]] \
+    || { echo "no Gemini triage recording named $GEMINI_TRIAGE_CASES"; exit 1; }
+  cases="$GEMINI_TRIAGE_CASES"
+fi
 test -n "$cases" || { echo "no Gemini triage recordings to redo"; exit 1; }
 failed=()
 recorded=()
