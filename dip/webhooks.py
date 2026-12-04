@@ -23,6 +23,11 @@ accepted call also leaves a guard, `_webhooks/seen/<timestamp>-<signature>`, put
 absent, so the same signed call again finds the guard and is refused. The guard outlives the
 audit: `sftp_sync` removes it only once its timestamp is outside the window on both sides, when
 the call would be refused for its age anyway.
+
+Two things a vendor should know: a call refused for its size (413) or its rate (429) is not
+written down, so it leaves no audit row; and if the platform fails after taking a call (a 500),
+the same signed call is a replay from then on, so a retry must be signed again with a new
+timestamp.
 """
 
 from __future__ import annotations

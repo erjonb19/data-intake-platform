@@ -18,7 +18,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from dip.webhooks import PREFIX, TOOL, sign  # noqa: E402
+from dip.webhooks import PREFIX, SEEN, TOOL, sign  # noqa: E402
 
 FEED = "healthcare.eligibility"
 ACCOUNT = "healthcare"
@@ -73,9 +73,14 @@ def main() -> int:
                       aws_access_key_id=os.environ["MINIO_USER"],
                       aws_secret_access_key=os.environ["MINIO_PASSWORD"],
                       region_name="us-east-1")  # fmt: skip
-    left = s3.list_objects_v2(Bucket="landing", Prefix=PREFIX).get("KeyCount", 0)
+    keys = [
+        o["Key"] for o in s3.list_objects_v2(Bucket="landing", Prefix=PREFIX).get("Contents", [])
+    ]
+    left = [k for k in keys if not k.startswith(SEEN)]
     if left:
-        failures.append(f"{left} webhook record(s) left in landing/{PREFIX} after sftp_sync")
+        failures.append(f"{len(left)} webhook record(s) left in landing/{PREFIX} after sftp_sync")
+    if not any(k.startswith(SEEN) for k in keys):  # the replay guard outlives the audit
+        failures.append(f"no replay guard under landing/{SEEN} after the audit")
     for f in failures:
         print(f"FAIL: {f}", file=sys.stderr)
     if not failures:
