@@ -383,6 +383,11 @@ Incident: the first bottleneck the load test finds (write-up in `docs/incidents.
   kind cluster and records throughput, latency and peak memory; `docs/benchmarks.md` with
   the numbers, the machine they ran on, and the bottleneck found and fixed. 1M members runs
   on a GitHub runner only, never the laptop
+  Part 1, 2026-12-04: the `scale` job (`scripts/proof_scale.py`) and `docs/benchmarks.md`.
+  100k members load in 75 s (every row in gold, 4.0 GiB peak on the runner); 1M members fail:
+  the eligibility intake task is OOMKilled at its 768 MiB limit, because the intake holds the
+  whole 93 MB file in memory. The fix (a streaming intake, or a larger task limit) is the
+  owner's choice, in `docs/OWNER_STEPS.md`. Still to measure: claims at 1M, and per-file p95.
 - [ ] **19.4 Bronze as Iceberg tables on MinIO (optional)** **(ask)**: an Iceberg REST
   catalog, bronze written as Iceberg, read by dbt through DuckDB or Trino. Only if the
   memory rule allows, measured in the PR
