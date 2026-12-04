@@ -363,10 +363,17 @@ hour, rows per second, the 95th-percentile time from landing to gold, and peak m
 before and after the bottleneck fix.
 Incident: the first bottleneck the load test finds (write-up in `docs/incidents.md`).
 
-- [ ] **19.1 Volume generator:** synthetic eligibility and claims at 100k and 1M members,
+- [x] **19.1 Volume generator:** synthetic eligibility and claims at 100k and 1M members,
   split into files the size real vendors send, built on the existing Synthea packs; a
   flood mode (many small files in a short time) that 16.1's `dip drill flood` reuses.
   Synthetic data only
+  Done 2026-12-03: `python -m dip generate --members N --out DIR` (`dip/volume.py`). One full
+  eligibility file and claims in files of 50,000 lines, in the healthcare contracts' exact
+  layouts and the packs' member id shape; every row passes its contract and the claims pass the
+  pack's DQ rules (`tests/unit/test_volume.py`). Not Synthea itself: it cannot make a million
+  patients on a runner, so the rows are drawn from a seeded generator (same arguments, same
+  bytes). `--flood N` writes N small claims files; there is no `dip drill flood` command, so
+  the flood lives here. 100k members: 2.5 s, 41 MB on the laptop.
 - [ ] **19.2 Incremental dbt models and partitioned gold tables:** the large models
   (claims, eligibility) become incremental with unique keys; gold claims are partitioned
   by service month (Postgres declarative partitioning); a test that rerunning one day's
