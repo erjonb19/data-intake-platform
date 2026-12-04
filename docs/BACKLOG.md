@@ -686,13 +686,19 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   open: clients checking the certificate (`verify-full`, the CA mounted in every pod), MinIO
   over HTTPS, and SSE.
 - [x] **24.39 Model API keys out of Terraform state** (Low): the model-key Secret created with kubectl from the environment, or OpenTofu state encryption (13.5).
-- [ ] **24.40 IaC scan in CI** (Low): `trivy config infra/` beside the image scan.
+- [x] **24.40 IaC scan in CI** (Low): `trivy config infra/` beside the image scan.
   2026-11-11: built in report mode (the `security` workflow's `iac` job, its findings in the job
   summary). Not ticked: it becomes a failing gate on CRITICAL once its first findings are fixed or
   accepted in `.trivyignore`, most of them expected under 24.15 and 24.16.
   2026-11-13: first run 18 HIGH, 0 CRITICAL, all in the vendored Airflow chart at its own
   defaults. Before the gate: scan the charts rendered with the repo's `infra/helm-values`
   (`helm template -f`, or Trivy's `--helm-values`) and mount `.trivyignore` (`--ignorefile`).
+  Done 2026-11-25: the `iac` job renders the Airflow chart with `infra/helm-values/airflow.yaml`
+  (`--helm-values`) and fails on HIGH or CRITICAL (`--exit-code 1`). Rendered so, 11 HIGH
+  remained, all the chart's own: read-only root filesystems on Airflow's containers (KSV-0014)
+  and its pod-launcher Role's `pods/exec` (KSV-0053), accepted by path with reasons in
+  `.trivyignore.iac.yaml`. Any other finding, including KSV-0014 on our own containers, fails.
+  Accepted by the owner (2026-12-03); both are revisited when the chart is upgraded.
 - [x] **24.41 Retention and a second backup copy** (Low): MinIO lifecycle rules for `airflow-logs` (per-layer retention is 22.2); optionally a host copy of the newest dump.
   Decided (owner, 2026-12-03): yes, 30 days, `airflow-logs` only.
   Done 2026-12-03: a Terraform Job adds one MinIO lifecycle rule, objects in `airflow-logs`
