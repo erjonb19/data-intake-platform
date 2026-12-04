@@ -733,8 +733,12 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   and its pod-launcher Role's `pods/exec` (KSV-0053), accepted by path with reasons in
   `.trivyignore.iac.yaml`. Any other finding, including KSV-0014 on our own containers, fails.
   Accepted by the owner (2026-12-03); both are revisited when the chart is upgraded.
-- [ ] **24.41 Retention and a second backup copy** (Low): MinIO lifecycle rules for `airflow-logs` (per-layer retention is 22.2); optionally a host copy of the newest dump.
+- [x] **24.41 Retention and a second backup copy** (Low): MinIO lifecycle rules for `airflow-logs` (per-layer retention is 22.2); optionally a host copy of the newest dump.
   Decided (owner, 2026-12-03): yes, 30 days, `airflow-logs` only.
+  Done 2026-12-03: a Terraform Job adds one MinIO lifecycle rule, objects in `airflow-logs`
+  expire after 30 days (`var.airflow_log_retention_days`); no other bucket gets one.
+  `tests/e2e/log_retention.py` checks both. The optional host copy of the newest dump is not
+  built.
 - [x] **24.42 Claude Code project settings** **(owner)** (Low): the reviewed `.claude/settings.json` proposed in the audit report, after `.claude/worktrees/` is gitignored (24.26).
   Done 2026-11-12: the audit's `.claude/settings.json`, plus denies the owner added on
   2026-11-11 (`git tag`, pushes to `main`, tag pushes, for Bash and PowerShell);

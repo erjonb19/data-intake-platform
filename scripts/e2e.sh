@@ -174,6 +174,9 @@ KUBECONFIG="$kubeconfig" "$py" "$REPO_ROOT/tests/e2e/pod_security.py"
 # reach Postgres or MinIO, and a pod labelled as an Airflow task pod can.
 KUBECONFIG="$kubeconfig" "$py" "$REPO_ROOT/tests/e2e/network_policy.py"
 
+# 24.41: airflow-logs expires objects after 30 days, and no other bucket expires anything.
+"$py" "$REPO_ROOT/tests/e2e/log_retention.py"
+
 # 24.38: Postgres takes TCP logins only over TLS, and its certificate checks out against the
 # cluster's CA for localhost.
 ca_file="$(mktemp)"
