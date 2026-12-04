@@ -1,0 +1,84 @@
+"""16.2 in the cluster: a vendor's signed "file ready" call is accepted, the same call again is
+refused as a replay, a call with a bad signature is refused; then sftp_sync audits all three
+into ops.audit_log (one row each, principal vendor:healthcare) and leaves nothing behind.
+
+    INTAKE_API_URL=... INTAKE_API_KEYS=... INTAKE_WEBHOOK_KEYS=... WAREHOUSE_DSN=...
+    MINIO_URL=... MINIO_USER=... MINIO_PASSWORD=... AIRFLOW_URL=... AIRFLOW_PASSWORD=...
+    python tests/e2e/webhooks.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+
+from dip.webhooks import PREFIX, TOOL, sign  # noqa: E402
+
+FEED = "healthcare.eligibility"
+ACCOUNT = "healthcare"
+
+
+def post(body: bytes, ts: str, sig: str) -> int:
+    req = urllib.request.Request(f"{os.environ['INTAKE_API_URL']}/v1/feeds/{FEED}/ready",
+                                 data=body, method="POST")  # fmt: skip
+    req.add_header("Authorization", f"Bearer {json.loads(os.environ['INTAKE_API_KEYS'])[ACCOUNT]}")
+    req.add_header("X-DIP-Timestamp", ts)
+    req.add_header("X-DIP-Signature", sig)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+
+
+def main() -> int:
+    import boto3
+    import psycopg
+    from run import trigger_and_wait
+    from smoke import AIRFLOW_URL, PASSWORD, USER, request
+
+    key = json.loads(os.environ["INTAKE_WEBHOOK_KEYS"])[ACCOUNT]
+    failures: list[str] = []
+    with psycopg.connect(os.environ["WAREHOUSE_DSN"]) as conn, conn.cursor() as cur:
+        cur.execute("select count(*) from ops.audit_log where tool = %s", (TOOL,))
+        before = cur.fetchone()[0]
+    body = json.dumps({"filename": "elig_webhook_check.csv"}).encode()
+    ts = str(int(time.time()))
+    good = sign(key, ts, body)
+    calls = (("signed call", post(body, ts, good), 202), ("replay", post(body, ts, good), 409),
+             ("bad signature", post(body, ts, sign("wrong", ts, body)), 401))  # fmt: skip
+    for what, got, want in calls:
+        if got != want:
+            failures.append(f"webhook {what}: HTTP {got}, expected {want}")
+    _, auth = request("POST", f"{AIRFLOW_URL}/auth/token", {"username": USER, "password": PASSWORD})
+    trigger_and_wait(auth["access_token"], "sftp_sync", failures)
+    with psycopg.connect(os.environ["WAREHOUSE_DSN"]) as conn, conn.cursor() as cur:
+        cur.execute("select decision, count(*) from ops.audit_log where tool = %s"
+                    " and principal = %s group by 1", (TOOL, f"vendor:{ACCOUNT}"))  # fmt: skip
+        got = dict(cur.fetchall())
+        cur.execute("select count(*) from ops.audit_log where tool = %s", (TOOL,))
+        after = cur.fetchone()[0]
+    if after - before != 3 or got.get("allowed", 0) < 1 or got.get("denied", 0) < 2:
+        failures.append(f"audit rows: {after - before} new, by decision {got}; expected 3")
+    s3 = boto3.client("s3", endpoint_url=os.environ["MINIO_URL"],
+                      aws_access_key_id=os.environ["MINIO_USER"],
+                      aws_secret_access_key=os.environ["MINIO_PASSWORD"],
+                      region_name="us-east-1")  # fmt: skip
+    left = s3.list_objects_v2(Bucket="landing", Prefix=PREFIX).get("KeyCount", 0)
+    if left:
+        failures.append(f"{left} webhook record(s) left in landing/{PREFIX} after sftp_sync")
+    for f in failures:
+        print(f"FAIL: {f}", file=sys.stderr)
+    if not failures:
+        print("PASS webhooks: accepted once, replay and bad signature refused, all three audited")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

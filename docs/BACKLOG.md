@@ -299,10 +299,17 @@ Incident: the flood (runbook `15-flood.md`).
   (`max_active_runs=1`); rather than a pool per feed, every feed's dbt build shares one
   `dip_dbt` pool (2 slots, `dbt_pool_slots`), made by Terraform's `airflow_pools` Job, so a
   burst queues in Airflow instead of in Postgres.
-- [ ] **16.2 Inbound webhooks:** HMAC-signed "file ready" endpoint on the intake API, the
+- [x] **16.2 Inbound webhooks:** HMAC-signed "file ready" endpoint on the intake API, the
   key in a Kubernetes Secret, replay protection, every call audited
-  Waiting on the owner (2026-11-25): how the calls are audited without breaking 24.16's
-  boundary (the intake API cannot reach Postgres); options in `docs/OWNER_STEPS.md`.
+  Decided (owner, 2026-12-03): option b, no new network flow.
+  Done 2026-12-03 (`dip/webhooks.py`): `POST /v1/feeds/<feed>/ready` with the client's API key
+  and an HMAC-SHA256 signature over the timestamp and body, under a per-client webhook key
+  (Terraform, in the intake API's Secret; output `intake_webhook_keys`). A timestamp more than
+  5 minutes off, or the same signed call twice, is refused. Every call, accepted or refused,
+  is written to `landing/_webhooks/`; `sftp_sync` audits each into `ops.audit_log`
+  (`vendor:<client>`, `webhook.file_ready`) and triggers the feeds accepted calls named. The
+  agents' refused-call alert leaves vendors out. `sftp_sync` is scheduled every 10 minutes but
+  starts paused, like every DAG here, so a deployment must unpause it.
 - [ ] **16.3 Alertmanager**, behind an on/off value in the Helm values, its memory on the
   laptop measured and reported, with a webhook receiver (a small local sink
   that opens or annotates an `ops.incident`), so "a run fails, a contract breaks, an eval

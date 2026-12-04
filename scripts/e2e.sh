@@ -48,7 +48,8 @@ pids+=("$!")
 API_PORT="${API_PORT:-8001}"
 INTAKE_API_URL="http://127.0.0.1:$API_PORT"
 INTAKE_API_KEYS="$(tf output -json intake_api_keys)"
-export INTAKE_API_URL INTAKE_API_KEYS
+INTAKE_WEBHOOK_KEYS="$(tf output -json intake_webhook_keys)"  # 16.2
+export INTAKE_API_URL INTAKE_API_KEYS INTAKE_WEBHOOK_KEYS
 kubectl --kubeconfig "$(tf output -raw kubeconfig_path)" -n dip-data \
   port-forward svc/intake-api "$API_PORT:8000" >/dev/null 2>&1 &
 pids+=("$!")
@@ -173,6 +174,10 @@ KUBECONFIG="$kubeconfig" "$py" "$REPO_ROOT/tests/e2e/pod_security.py"
 # 24.16: the NetworkPolicies are enforced: a pod outside the platform's namespaces cannot
 # reach Postgres or MinIO, and a pod labelled as an Airflow task pod can.
 KUBECONFIG="$kubeconfig" "$py" "$REPO_ROOT/tests/e2e/network_policy.py"
+
+# 16.2: a signed "file ready" webhook accepted once, a replay and a bad signature refused, all
+# three audited by sftp_sync into ops.audit_log.
+"$py" "$REPO_ROOT/tests/e2e/webhooks.py"
 
 # 24.38: Postgres takes TCP logins only over TLS, and its certificate checks out against the
 # cluster's CA for localhost.

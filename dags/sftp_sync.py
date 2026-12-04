@@ -7,6 +7,10 @@ refused, never accepted on first use. All four come from the dip-sftp Secret tha
 Terraform writes, mounted only into this task's pod (24.2), not into every Airflow pod.
 The rules for what is taken are in dip/sftp_sync.py.
 
+16.2: it also audits the signed "file ready" webhooks the intake API wrote down under
+`landing/_webhooks/` (dip/webhooks.py): one `ops.audit_log` row per call, and the intake DAG
+of every feed an accepted call named is triggered with the feeds that received files.
+
 Scheduled every 10 minutes; like every DAG here it starts paused, and the E2E test
 triggers it directly.
 """
@@ -15,6 +19,7 @@ from __future__ import annotations
 
 import pendulum
 from airflow.providers.amazon.aws.hooks.s3 import S3Hook
+from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
 from airflow.sdk import dag, task
 
@@ -101,8 +106,28 @@ def sftp_sync():
         return {"dag_ids": dag_ids, "failed": failed}
 
     @task
-    def dag_ids(result: dict) -> list[str]:
-        return result["dag_ids"]
+    def webhooks() -> list[str]:
+        """16.2: audit the webhook calls written down since the last run; the feeds named."""
+        from dip.storage import S3Store
+        from dip.webhooks import audit_events
+
+        store = S3Store(S3Hook(aws_conn_id="minio").get_conn())
+        conn = PostgresHook(postgres_conn_id="warehouse").get_conn()
+        try:
+            feeds = audit_events(store, conn)
+        finally:
+            conn.close()
+        print(f"webhook feeds to trigger: {feeds}")
+        return feeds
+
+    @task
+    def dag_ids(result: dict, webhook_feeds: list[str]) -> list[str]:
+        from dip.contracts import dag_id_for, load_contracts
+
+        contracts = load_contracts()
+        called = [dag_id_for(f) for f in webhook_feeds if f in contracts
+                  and contracts[f].format_type in ("csv", "excel", "pdf", "x12")]  # fmt: skip
+        return sorted(set(result["dag_ids"]) | set(called))
 
     @task(trigger_rule="all_done")
     def check_accounts(result: dict) -> None:
@@ -111,7 +136,7 @@ def sftp_sync():
 
     result = sync()
     triggers = TriggerDagRunOperator.partial(task_id="trigger_intake").expand(
-        trigger_dag_id=dag_ids(result)
+        trigger_dag_id=dag_ids(result, webhooks())
     )
     triggers >> check_accounts(result)
 

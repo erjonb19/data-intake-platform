@@ -86,6 +86,7 @@ def create_app(
     max_inflight: int = 4,
     auth_fails_per_minute: int = 20,
     max_backlog: int = 50,
+    webhook_keys: dict[str, str] | None = None,
 ) -> FastAPI:
     # 24.34: no /docs, /redoc or /openapi.json: they answer without a key and list every
     # route and parameter to anyone who can reach the Service.
@@ -93,7 +94,14 @@ def create_app(
                   openapi_url=None)  # fmt: skip
     # 24.18: refused requests, by why, for Prometheus (the IntakeApiAuthFailures alert).
     # In this process only: a restart starts them at zero, which increase() handles.
-    refused = {"unauthorized": 0, "forbidden": 0, "rate_limited": 0, "busy": 0, "backlog": 0}
+    refused = {
+        "unauthorized": 0,
+        "forbidden": 0,
+        "rate_limited": 0,
+        "busy": 0,
+        "backlog": 0,
+        "webhook_refused": 0,
+    }
     app.add_middleware(FailedAuthLimit, limit=auth_fails_per_minute)
     per_client = Window(rate_per_minute, 60.0)
     inflight = {"n": 0}
@@ -198,6 +206,64 @@ def create_app(
         finally:
             inflight["n"] -= 1
 
+    # 16.2: a signed "file ready" call (dip/webhooks.py). Every call is written down in MinIO,
+    # accepted or refused; sftp_sync audits it into ops.audit_log and triggers the feed.
+    @app.post("/v1/feeds/{feed}/ready", status_code=202)
+    async def file_ready(
+        feed: str,
+        request: Request,
+        authorization: str | None = Header(default=None),
+        x_dip_timestamp: str | None = Header(default=None),
+        x_dip_signature: str | None = Header(default=None),
+    ) -> Any:
+        from dip import webhooks
+
+        client = _client_for(clients, authorization)
+        if client is None:
+            refused["unauthorized"] += 1
+            raise HTTPException(401, "missing or unknown API key", {"WWW-Authenticate": "Bearer"})
+        if not client.may_send(feed):
+            refused["forbidden"] += 1
+            raise HTTPException(403, f"client {client.name!r} may not send {feed!r}")
+        if feed not in contracts:
+            raise HTTPException(404, f"no contract for feed {feed!r}")
+        body = await request.body()
+        now = webhooks.now_utc()
+        filename = None
+        reason = None
+        if len(body) > 4096:
+            reason = "the body is over 4096 bytes"
+        else:
+            try:
+                filename = json.loads(body).get("filename")
+            except (ValueError, AttributeError):
+                reason = 'the body must be JSON: {"filename": "<a file name>"}'
+            if not reason and (not isinstance(filename, str) or not SAFE_NAME.match(filename)
+                               or ".." in filename):  # fmt: skip
+                reason = "filename: letters, digits, '.', '_' and '-' only"
+        reason = reason or webhooks.check((webhook_keys or {}).get(client.name), x_dip_timestamp,
+                                          x_dip_signature, body, now.timestamp())  # fmt: skip
+        if not reason:
+            key = webhooks.event_key(feed, x_dip_timestamp or "", x_dip_signature, True, now)
+            try:  # conditional: the same signed call twice finds its name taken (a replay)
+                store.put(BUCKET_LANDING, key, webhooks.event(client.name, feed, filename,
+                          None, now), if_absent=True)  # fmt: skip
+                return JSONResponse({"feed": feed, "filename": filename, "accepted": True},
+                                    status_code=202)  # fmt: skip
+            except FileExistsError:
+                reason = "this signed call was already received (a replay)"
+        refused["webhook_refused"] += 1
+        key = webhooks.event_key(feed, x_dip_timestamp or "", x_dip_signature, False, now)
+        store.put(BUCKET_LANDING, key, webhooks.event(client.name, feed, filename, reason, now))
+        status = (
+            409
+            if "replay" in reason
+            else 401
+            if "signature" in reason or "X-DIP" in reason or "webhook key" in reason
+            else 422
+        )
+        raise HTTPException(status, reason)
+
     return app
 
 
@@ -223,4 +289,5 @@ def app_from_env() -> FastAPI:  # pragma: no cover - wiring for the container
         max_inflight=int(os.environ.get("DIP_API_MAX_INFLIGHT", "4")),
         auth_fails_per_minute=int(os.environ.get("DIP_API_AUTH_FAILS_PER_MIN", "20")),
         max_backlog=int(os.environ.get("DIP_API_MAX_BACKLOG", "50")),
+        webhook_keys=json.loads(os.environ.get("DIP_WEBHOOK_KEYS") or "{}"),
     )
