@@ -31,110 +31,34 @@ Select-String -Path infra/terraform/terraform.tfstate* -Pattern "sk-ant-", "AIza
 **Check.** The last command prints nothing. Set the key again (`$env:ANTHROPIC_API_KEY`) only
 when you next want the agents to run live.
 
-### [ ] Decide: how long Airflow task logs are kept (24.41)
+### [ ] Decide: Dependabot #199 brings three packages the repo has never had
 
-**Why.** Airflow writes every task's log to the MinIO bucket `airflow-logs`, and nothing ever
-removes them, so the bucket grows without limit. The audit (Low) asks for a lifecycle rule. A
-rule that expires objects deletes data, so it is your call (CLAUDE.md: ask before deleting
-data). Nothing is added until you decide.
+**Why.** #199 groups 52 Python updates. Three of them now require a package that is not in
+any lock yet, so the install fails: `python-dateutil` 4.0 needs `tzdata`, `deepdiff` 9.2 needs
+`cachebox`, and `importlib-metadata` 10.2 needs `lazy-importer`. A new dependency needs your
+OK (CLAUDE.md directive 11). The lock check also fails, because the locks resolve only
+releases before `requirements/cutoff.timestamp` (2026-11-04), and these are newer.
 
-**Proposal.** One MinIO lifecycle rule on `airflow-logs` only: expire objects **30 days**
-after they were written. Set by Terraform with `mc ilm rule add --expire-days 30`, in the Job
-that creates the buckets, so a fresh cluster gets it too.
-- **What it deletes:** Airflow task logs (each task try's stdout and stderr) older than 30
-  days. Airflow's UI then shows "log not found" for those old tries.
-- **What it never touches:** `landing`, `raw`, `quarantine` (the files and what went wrong
-  with them), `backups` (already pruned to the newest 7 dumps by the backup job), the
-  warehouse, and `ops.audit_log`.
-- Why 30 days: an incident is usually looked at within days, so a month leaves margin, and
-  the laptop's disk stays small.
+**Claude recommends:** OK `tzdata` (the Python packaging team's IANA time zone data). Check
+`cachebox` and `lazy-importer` on PyPI before saying yes; Claude has not verified who
+publishes them. Then one PR moves the cutoff (`python scripts/lock.py --refresh`), takes the
+group's updates and re-checks every lock with pip-audit. Or keep the three at their current
+major versions with Dependabot ignore rules, and take the rest.
 
-The audit's other half, a second copy of the newest backup on the host, deletes nothing; it
-comes with Stage 14's restore docs if you want it.
+Reply in chat: "#199 OK all three", "#199 OK tzdata only, pin the other two", or "#199 hold".
 
-Reply in chat: "24.41 yes, 30 days" (or another number of days), or "no".
+### [ ] Decide: the Anthropic SDK 1.x to 2.x (Dependabot #200)
 
-### [ ] Decide: SLO targets without Stage 19 (16.4)
+**Why.** #200 moves `anthropic` from 1.12.0 to 2.12.0, a major version (released 2026-11-20).
+The tests pass with it, but they replay recordings and never call the API, so only a live
+call shows the client still works, and a live call spends. The lock check also fails: 2.12.0
+is newer than the locks' cutoff (2026-11-04).
 
-**Why.** 16.4 says its targets (the 95th percentile time from landing to gold, the intake
-API's availability, each feed's quarantine rate) come from Stage 19's measured numbers, "not
-guessed". Stage 19 is on hold (owner, 2026-11-24), so 16.4 is skipped.
+**Claude recommends:** take it after #199, in the same cutoff refresh. Then make one short live
+Claude call (a few hundredths of a cent, under the $5 cap) to confirm the client still sends
+and reads messages. Until then, #200 stays open.
 
-**Claude recommends** building 16.4 on numbers the kind E2E on a GitHub runner can measure
-(landing-to-gold time per feed and the quarantine rates of its cases, added to the E2E's
-report). Each target would be
-marked "provisional, from the E2E on a GitHub runner" until Stage 19 measures at scale. Or wait
-for Stage 19.
-
-Reply in chat: "16.4 provisional" or "16.4 waits".
-
-### [ ] Decide: how `dip forget` and per-layer retention delete data (22.2)
-
-**Why.** 22.2 deletes data twice over: `dip forget --member <id>` on request, and a scheduled
-purge per layer. Both are yours to decide (CLAUDE.md: ask before deleting data). Three things
-in the platform make "no trace of the member remains" a design choice, not only code:
-- **Raw copies** (`raw/<feed>/<day>/<sha256>`) are whole vendor files, many members each,
-  named by their hash. Removing one member means rewriting the file under a new hash, and
-  bronze, `ops.intake_file` and quarantine all point at the old one.
-- **Backups** (the newest 7 nightly dumps in `backups`) hold the member until they age out.
-- **Research extracts** (`data/extracts/<version>/`) are immutable by design.
-
-**Claude recommends:**
-- `forget` deletes the member's rows from bronze, quarantine (the `.rejected.ndjson` lines,
-  too) and every gold, OMOP and shareable table. It rewrites each raw file that holds the
-  member without its rows, with the old hash and the new one recorded in a new
-  `ops.forget_request` table. It deletes any extract version that holds the member's
-  pseudonym. One `ops.audit_log` row is written per request, with the member id hashed,
-  never in clear.
-- Backups are not edited: the request is done when the last dump older than it has been
-  pruned (7 days), and `dip forget --status` says so.
-- Per-layer retention: no scheduled purge until you name the periods (for example raw 1
-  year, quarantine 90 days). Until then the setting is empty and the purge does nothing.
-
-Reply in chat: "22.2 as recommended, retention <periods or none>", or what to change.
-
-### [ ] Make pip-audit, gitleaks and zizmor required checks (after 24.19 to 24.21 merge)
-
-**Why.** The three new jobs in the `security` workflow run on every PR, but only required
-checks block a merge. Branch protection is a repository setting, so it is yours to change.
-Do it once all three have passed on `main`.
-
-**Do.** GitHub, Settings, Branches, the rule for `main`, "Require status checks to pass":
-add `pip-audit`, `gitleaks` and `zizmor` beside the six already there (`lint`, `test`,
-`e2e`, `trivy`, `analyze (python)`, `analyze (actions)`). Or in PowerShell:
-
-```powershell
-gh api repos/erjonb19/data-intake-platform/branches/main/protection/required_status_checks/contexts -X POST -f "contexts[]=pip-audit" -f "contexts[]=gitleaks" -f "contexts[]=zizmor"
-```
-
-**Check.**
-
-```powershell
-gh api repos/erjonb19/data-intake-platform/branches/main/protection/required_status_checks --jq '.contexts'
-```
-
-lists the three with the others.
-
-### [ ] Decide: where signed webhooks are audited (16.2)
-
-**Why.** 16.2 asks for an HMAC-signed "file ready" endpoint on the intake API, with every call
-audited. The audit trail is `ops.audit_log` in Postgres, but since 24.16 the intake API cannot
-reach Postgres at all (its NetworkPolicy, by design: it only writes files to MinIO). Auditing
-there means opening that path, so it is a least-privilege trade-off for you to make.
-
-**Options:**
-- **a.** A new login, `dip_webhook`, that may only INSERT into a new `ops.webhook_event`
-  table (append-only, like the audit log), and one more NetworkPolicy flow from the intake API
-  to Postgres for it. A webhook then triggers the feed's intake DAG through the api-server
-  (one more flow), or an Airflow sensor picks the row up.
-- **b.** No database: each accepted or refused call is written as a small JSON object in
-  MinIO (`landing/_webhooks/...`), which the next `sftp_sync` run reads, audits into
-  `ops.audit_log` and acts on. No new network flow, but up to one `sftp_sync` interval of delay.
-
-**Claude recommends b**: it keeps 24.16's boundaries, and the delay matches how files arrive
-today.
-
-Reply in chat: "16.2 a" or "16.2 b".
+Reply in chat: "#200 yes, one live check" or "#200 hold".
 
 ### [ ] Last: record the three-minute walkthrough (23.2)
 
@@ -223,6 +147,29 @@ Upload the video wherever you keep it and tell Claude the link; it goes into the
 "What it looks like" section.
 
 ## Done
+
+### [x] Decisions (owner, 2026-12-03)
+
+- **24.41:** yes, a 30-day lifecycle rule on `airflow-logs` only.
+- **16.2:** option b (webhook calls written to MinIO, audited by the next `sftp_sync` run).
+- **16.4:** provisional targets, each labeled "provisional, from the E2E on a GitHub runner".
+- **22.2:** as recommended; no retention periods for now, so no scheduled purge.
+- **#189 (24.40):** KSV-0014 and KSV-0053 accepted as written, scoped to the vendored Airflow
+  chart; each entry says to revisit them when the chart is upgraded.
+- **#188 (24.17, 24.29):** hold released; one $0 Gemini retry of `renamed_column`.
+- **Stage 19:** 19.1 to 19.3 on GitHub runners at $0; 19.4 dropped.
+- **21.1, 21.2:** build them, each with a short "how it works" section.
+- **22.1:** approved.
+- **Stage 20:** 20.1 (Keycloak) no; 20.1 to 20.5 not planned.
+- **Stages 15, 16.3, 17, 18:** not now (17 and 18 stay deferred).
+- **Dependabot #198:** merge when green (merged 2026-12-03).
+
+### [x] pip-audit, gitleaks and zizmor are required checks on `main` (owner, 2026-11-29)
+
+### [x] Branch `s24-15-part2` deleted from GitHub (owner, 2026-11-29)
+
+The local copy is still on the laptop: Claude's permission settings refuse a branch delete.
+Remove it with `git branch -D s24-15-part2`.
 
 ### [x] Decisions for tonight's work (owner, 2026-11-24)
 

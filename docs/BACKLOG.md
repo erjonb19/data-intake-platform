@@ -22,6 +22,12 @@ Apache-2.0.
 
 ## Order of work (set by the user on 2026-11-08)
 
+**Owner, 2026-12-03:** first #189 (24.40) and #188 (24.17, 24.29), then the rest of Stage 24
+(24.41, then 24.38's second part), then the numbered list below. Stage 19 runs 19.1 to 19.3
+(19.4 dropped); Stage 16 runs 16.2 and 16.4 (16.3 not now); Stage 20 is not planned; Stage 21
+runs 21.1 and 21.2, each with a short "how it works" section; Stage 15 is not now; Stage 22
+runs 22.1 and 22.2. Stages 17 and 18 stay deferred.
+
 Stage and item numbers never change, because the README checklist and its test look items up
 by number. Work the stages in this order instead:
 
@@ -260,6 +266,10 @@ Incident: the dropped table (runbook `14-restore.md`).
 
 ## Stage 15: Tracing with Jaeger
 
+**Not now (owner, 2026-11-24, kept 2026-12-03):** Jaeger is a new service, under the 12 GB
+memory rule and the owner's OK. Until then the agents' steps stay in the database trace rows
+(`ops.trace_span`, `ops.model_call`, `ops.audit_log`).
+
 Delivers: every pipeline run and every agent step is a span in Jaeger, under one trace per
 file or chain.
 Features: Jaeger (with Prometheus and Grafana already in place).
@@ -301,19 +311,23 @@ Incident: the flood (runbook `15-flood.md`).
   burst queues in Airflow instead of in Postgres.
 - [ ] **16.2 Inbound webhooks:** HMAC-signed "file ready" endpoint on the intake API, the
   key in a Kubernetes Secret, replay protection, every call audited
-  Waiting on the owner (2026-11-25): how the calls are audited without breaking 24.16's
-  boundary (the intake API cannot reach Postgres); options in `docs/OWNER_STEPS.md`.
+  Decided (owner, 2026-12-03): option b. Each call is written as a small JSON object in MinIO
+  (`landing/_webhooks/`); the next `sftp_sync` run audits it into `ops.audit_log` and acts on
+  it. No new network flow; 24.16's boundary stays.
 - [ ] **16.3 Alertmanager**, behind an on/off value in the Helm values, its memory on the
   laptop measured and reported, with a webhook receiver (a small local sink
   that opens or annotates an `ops.incident`), so "a run fails, a contract breaks, an eval
   drops" each reaches a receiver; an alert on the nightly eval result
+  Not now (owner, 2026-11-24, kept 2026-12-03): Alertmanager is a new service, under the 12 GB
+  memory rule and the owner's OK. The alerts fire today and show on Prometheus's `/alerts`
+  page; only their delivery waits.
 - [ ] **16.4 SLOs and error budgets.** Two or three service level objectives in
   `docs/slos.md`, with targets set from Stage 19's measured numbers, not guessed: the time
   from a file landing to its rows in gold (95th percentile), the intake API's availability,
   and each feed's quarantine rate. Prometheus recording rules, burn-rate alerts (fast and
   slow windows) tested with `promtool`, and an error-budget panel in Grafana.
-  Blocked (2026-11-24): its targets come from Stage 19's numbers, and Stage 19 is on hold;
-  the owner's choice is in `docs/OWNER_STEPS.md`.
+  Decided (owner, 2026-12-03): provisional targets from the E2E on a GitHub runner, each
+  labeled so in `docs/slos.md`, until Stage 19 measures at scale.
 
 ## Stage 17: Chaos and on-call simulation
 
@@ -379,8 +393,12 @@ Incident: the first bottleneck the load test finds (write-up in `docs/incidents.
 - [ ] **19.4 Bronze as Iceberg tables on MinIO (optional)** **(ask)**: an Iceberg REST
   catalog, bronze written as Iceberg, read by dbt through DuckDB or Trino. Only if the
   memory rule allows, measured in the PR
+  Dropped (owner, 2026-12-03). 19.1 to 19.3 go ahead on GitHub runners at $0.
 
 ## Stage 20: Users and tenants
+
+**Not planned (owner, 2026-12-03):** no Keycloak (20.1), so 20.1 to 20.5 are not planned. Access
+stays per-agent API keys and per-person approval tokens (24.11).
 
 Delivers: people log in with roles, healthcare and finance are separate tenants that cannot
 see each other's data, and vendors have their own page. Today access is per-agent API keys
@@ -441,16 +459,20 @@ gone from every layer, with the audit rows.
 Incident: a copy of a member's data the first deletion run missed, found by its check
 (write-up in `docs/incidents.md`).
 
-- [ ] **22.1 Gold layer as the governed clinical agent's data source** **(ask: touches the
-  other repo)**. Only after that repo's #50 and #40 are merged. A versioned, de-identified
+- [ ] **22.1 Gold layer as the governed clinical agent's data source** (approved by the owner,
+  2026-12-03; it touches the other repo). Only after that repo's #50 and #40 are merged. A versioned, de-identified
   export of the healthcare gold layer (the shareable tier, under its PHI rules), a contract
   between the two repos, and an end-to-end check in one of them
 - [ ] **22.2 Member data retention and deletion:** `dip forget --member <id>` removes a member
   from landing, bronze, silver, gold and quarantine (and any copy the export holds), with an
   `ops.audit_log` row; a retention period per layer with a scheduled purge; a test that no
   trace of the member remains
-  Waiting on the owner (2026-11-24): how raw copies, backups and extracts are handled, and
-  the retention periods; the recommendation is in `docs/OWNER_STEPS.md`.
+  Decided (owner, 2026-12-03): as recommended. `forget` deletes the member's rows from bronze,
+  quarantine and every gold, OMOP and shareable table; rewrites each raw file that holds the
+  member under a new hash, recorded in a new `ops.forget_request`; deletes any extract version
+  with the member's pseudonym; one audit row with the member id hashed. Backups are not edited:
+  the request is done once the last older dump is pruned. Retention: none for now, so no
+  scheduled purge.
 
 ## Stage 23: Showcase
 
@@ -694,8 +716,7 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   defaults. Before the gate: scan the charts rendered with the repo's `infra/helm-values`
   (`helm template -f`, or Trivy's `--helm-values`) and mount `.trivyignore` (`--ignorefile`).
 - [ ] **24.41 Retention and a second backup copy** (Low): MinIO lifecycle rules for `airflow-logs` (per-layer retention is 22.2); optionally a host copy of the newest dump.
-  Waiting on the owner (2026-11-24): the delete rule's retention period (proposed 30 days for
-  `airflow-logs`) in `docs/OWNER_STEPS.md`.
+  Decided (owner, 2026-12-03): yes, 30 days, `airflow-logs` only.
 - [x] **24.42 Claude Code project settings** **(owner)** (Low): the reviewed `.claude/settings.json` proposed in the audit report, after `.claude/worktrees/` is gitignored (24.26).
   Done 2026-11-12: the audit's `.claude/settings.json`, plus denies the owner added on
   2026-11-11 (`git tag`, pushes to `main`, tag pushes, for Bash and PowerShell);
