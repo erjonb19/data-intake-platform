@@ -254,3 +254,14 @@ variable "dbt_pool_slots" {
     error_message = "dbt_pool_slots must be at least 1, or no feed's dbt build ever runs."
   }
 }
+
+# 24.41 (owner, 2026-12-03): how long Airflow's task logs stay in MinIO (minio.tf).
+variable "airflow_log_retention_days" {
+  description = "Days before an object in the airflow-logs bucket expires."
+  type        = number
+  default     = 30
+  validation {
+    condition     = var.airflow_log_retention_days >= 1
+    error_message = "airflow_log_retention_days must be at least 1."
+  }
+}
