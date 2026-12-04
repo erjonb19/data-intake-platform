@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from dip.webhooks import PREFIX, SEEN, TOOL, sign  # noqa: E402
 
 FEED = "healthcare.eligibility"
+DAG = "intake__healthcare__eligibility"
 ACCOUNT = "healthcare"
 
 
@@ -44,7 +45,7 @@ def main() -> int:
     import boto3
     import psycopg
     from run import trigger_and_wait
-    from smoke import AIRFLOW_URL, PASSWORD, USER, request
+    from smoke import AIRFLOW_URL, PASSWORD, USER, request, wait_for
 
     key = json.loads(os.environ["INTAKE_WEBHOOK_KEYS"])[ACCOUNT]
     failures: list[str] = []
@@ -60,7 +61,27 @@ def main() -> int:
         if got != want:
             failures.append(f"webhook {what}: HTTP {got}, expected {want}")
     _, auth = request("POST", f"{AIRFLOW_URL}/auth/token", {"username": USER, "password": PASSWORD})
-    trigger_and_wait(auth["access_token"], "sftp_sync", failures)
+    token = auth["access_token"]
+    api = f"{AIRFLOW_URL}/api/v2/dags/{DAG}/dagRuns"
+    _, before_runs = request("GET", f"{api}?limit=100", token=token)
+    seen = {r["dag_run_id"] for r in before_runs.get("dag_runs", [])}
+    trigger_and_wait(token, "sftp_sync", failures)
+
+    # The accepted call names the feed, so sftp_sync triggered its intake DAG. Wait for that
+    # run to end, so it is no feed's "latest run" still running when later steps look.
+    def triggered():
+        _, b = request("GET", f"{api}?limit=100", token=token)
+        new = [r for r in b.get("dag_runs", []) if r["dag_run_id"] not in seen]
+        if new and all(r["state"] in ("success", "failed") for r in new):
+            return [r["state"] for r in new]
+        return None
+
+    try:
+        states = wait_for(f"the {DAG} run the webhook triggered", triggered, timeout=600)
+        if any(st != "success" for st in states):
+            failures.append(f"the {DAG} run the webhook triggered ended {states}")
+    except TimeoutError:
+        failures.append(f"no finished {DAG} run after the accepted webhook call")
     with psycopg.connect(os.environ["WAREHOUSE_DSN"]) as conn, conn.cursor() as cur:
         cur.execute("select decision, count(*) from ops.audit_log where tool = %s"
                     " and principal = %s group by 1", (TOOL, f"vendor:{ACCOUNT}"))  # fmt: skip
