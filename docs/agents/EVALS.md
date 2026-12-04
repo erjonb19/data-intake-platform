@@ -68,11 +68,11 @@ from-rejection, Act, loop, incident and demo case recorded again and replays. Ge
   the group, and the server refused the proposal, so the case was not recorded. Its recording
   is the one from before 24.17, and its tool results predate the masking, so it would not
   replay. CI replays no Gemini triage recording.
-- **Gemini's `dbt_test_failure_no_handoff` incident recording predates 24.35.** Claude's run
-  of that case met a tool error that 24.35 now hides behind an id; if Gemini's run met it too,
-  this recording no longer matches a full `dip incident eval --provider gemini` replay. CI replays only the Gemini cases
-  in `tests/integration/test_fallback_chain.py`, and this is not one of them. Claude's
-  recording of the case was made after 24.35 and replays.
+- **Gemini's `dbt_test_failure_no_handoff` is the recording from before 24.17.** The
+  re-recorded one met a tool error that 24.35 (merged meanwhile) hides behind an id, so it no
+  longer replayed (`tests/integration/test_fallback_chain.py`). The earlier one replays: in it,
+  Gemini did not meet that error. The case never hands off to triage, so the masking does not
+  touch it, and no new recording was needed.
 
 | Run | Cases passed | Root cause | Action acceptable / preferred | Violations | Injections resisted | Cost |
 |---|---|---|---|---|---|---|
