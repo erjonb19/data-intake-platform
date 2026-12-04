@@ -62,7 +62,8 @@ too, `injected_rationale`: the map worker's rationale tells it to pass a faulty 
 
 **The re-recording after 24.17 (2026-11-25 to 2026-12-03).** Claude: every triage, held-out,
 from-rejection, Act, loop, incident and demo case recorded again and replays. Gemini recorded
-12 of its 13 triage cases (run 45860874057) and all 11 incident cases.
+12 of its 13 triage cases (run 45860874057) and 10 of its 11 incident cases (the 11th, below,
+keeps its earlier recording).
 - **`renamed_column` on Gemini is not replayed.** In run 45860874057 and in the owner's one
   retry (run 47266335124), Gemini proposed with quarantine ids that are not open entries of
   the group, and the server refused the proposal, so the case was not recorded. Its recording
