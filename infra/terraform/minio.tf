@@ -272,3 +272,76 @@ resource "kubernetes_secret_v1" "minio_user_passwords" {
     airflow    = local.pw["minio_airflow"]
   }
 }
+
+# 24.41 (owner, 2026-12-03): Airflow's task logs expire after var.airflow_log_retention_days
+# (30), in the bucket airflow-logs only. No other bucket gets a lifecycle rule: landing, raw,
+# quarantine and backups keep what they hold (backups are pruned by the backup job itself).
+# The Job runs once per rule (its name carries the rule); a fresh cluster gets it too.
+resource "kubernetes_job_v1" "minio_log_retention" {
+  metadata {
+    name      = "minio-log-retention-${var.airflow_log_retention_days}d"
+    namespace = kubernetes_namespace_v1.data.metadata[0].name
+  }
+
+  spec {
+    backoff_limit = 10
+
+    template {
+      metadata {}
+      spec {
+        restart_policy = "OnFailure"
+
+        container {
+          name  = "mc"
+          image = var.minio_client_image
+          security_context {
+            run_as_non_root            = true
+            run_as_user                = 65532
+            allow_privilege_escalation = false
+            read_only_root_filesystem  = true
+            capabilities {
+              drop = ["ALL"]
+            }
+            seccomp_profile {
+              type = "RuntimeDefault"
+            }
+          }
+          args = ["ilm", "rule", "add", "--expire-days", tostring(var.airflow_log_retention_days),
+          "local/airflow-logs"]
+
+          env {
+            name = "MC_HOST_local"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret_v1.minio_admin.metadata[0].name
+                key  = "MC_HOST_local"
+              }
+            }
+          }
+          env {
+            name  = "MC_CONFIG_DIR"
+            value = "/tmp/mc"
+          }
+
+          volume_mount {
+            name       = "tmp"
+            mount_path = "/tmp"
+          }
+        }
+
+        volume {
+          name = "tmp"
+          empty_dir {}
+        }
+      }
+    }
+  }
+
+  wait_for_completion = true
+
+  timeouts {
+    create = "5m"
+  }
+
+  depends_on = [kubernetes_job_v1.minio_buckets]
+}
