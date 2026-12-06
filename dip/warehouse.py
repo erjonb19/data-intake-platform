@@ -79,20 +79,17 @@ class Warehouse:
         try:
             with self.conn.cursor() as cur:
                 if csv_rows:
-                    cur.executemany(
-                        "insert into bronze.csv_record (feed, file_sha256, row_number, record,"
-                        " loaded_at) values (%s, %s, %s, %s::jsonb, %s)",
-                        [
-                            (
-                                intake.feed,
-                                intake.file_sha256,
-                                r.row_number,
-                                json.dumps(r.record, sort_keys=True),
-                                loaded_at,
+                    # 19.3: COPY, one row at a time from the (lazily read) accepted rows,
+                    # so a large file is never held as one list of parameters.
+                    with cur.copy(
+                        "copy bronze.csv_record (feed, file_sha256, row_number, record,"
+                        " loaded_at) from stdin"
+                    ) as copy:
+                        for r in csv_rows:
+                            record = json.dumps(r.record, sort_keys=True)
+                            copy.write_row(
+                                (intake.feed, intake.file_sha256, r.row_number, record, loaded_at)
                             )
-                            for r in csv_rows
-                        ],
-                    )
                 if resources:
                     cur.executemany(
                         "insert into bronze.fhir_resource (feed, file_sha256, entry_index,"
