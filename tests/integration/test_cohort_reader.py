@@ -130,6 +130,10 @@ def test_reader_reads_nothing_else_and_writes_nothing(tier):
         "ops.intake_file",
         "bronze.fhir_resource",
         "vocab.concept",
+        # 22.1: the healthcare gold export's tier and its map are not the reader's.
+        "gold_shareable.member_eligibility",
+        "gold_shareable.claim_line",
+        "deid.member_map",
     ):
         assert not reader_can_read(table), table
     with psycopg.connect(reader_dsn(), autocommit=True) as conn, conn.cursor() as cur:

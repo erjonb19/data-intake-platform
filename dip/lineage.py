@@ -6,7 +6,8 @@ pieces join into one graph in Marquez:
   intake   s3://landing/<file>  ->  s3://raw/<copy>, postgres bronze.fhir_resource, quarantine
   dbt      one job per model: its upstream models/sources -> the model's table, with the
            model's columns, description and test results (dataQualityAssertions)
-  extract  postgres omop_shareable.* -> file extracts/<version>/data/<table>.csv
+  extract  postgres omop_shareable.* -> file extracts/<version>/data/<table>.csv, and
+           gold_shareable.* -> file extracts/healthcare_gold/<version>/data/<table>.csv
 
 Transport comes from the environment: OPENLINEAGE_URL (HTTP: Marquez, in the
 observability profile; best effort, so an unreachable server never fails a run) and/or
@@ -232,14 +233,23 @@ def dbt_events(emitter: Emitter, dsn: str, target_dir: Path) -> int:
     return sent
 
 
-def extract_event(emitter: Emitter, dsn: str, result: Any, tables: list[str]) -> None:
+def extract_event(
+    emitter: Emitter,
+    dsn: str,
+    result: Any,
+    tables: list[str],
+    schema: str = "omop_shareable",
+    files_prefix: str = "extracts",
+) -> None:
+    """A package build: the schema's tables in, its CSV files out (the OMOP extract, or
+    with schema gold_shareable the healthcare gold export, 22.1)."""
     if not emitter.enabled:
         return
     version = result.path.name
     emitter.job(
-        "extract.omop_shareable",
-        [pg_dataset(dsn, "omop_shareable", t) for t in tables],
-        [dataset("file", f"extracts/{version}/data/{t}.csv") for t in tables],
+        f"extract.{schema}",
+        [pg_dataset(dsn, schema, t) for t in tables],
+        [dataset("file", f"{files_prefix}/{version}/data/{t}.csv") for t in tables],
         run_facets={
             "dip_extract": facet(
                 DIP_FACET_SCHEMA,

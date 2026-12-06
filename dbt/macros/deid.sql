@@ -13,11 +13,13 @@
     ('x' || substr(encode(hmac('{{ purpose }}:' || ({{ expr }})::text, {{ deid_key() }}, 'sha256'), 'hex'), 1, 15))::bit(60)::bigint
 {%- endmacro %}
 
-{# Per-person date shift in days: 1 to 180, either direction, never 0. Stable for a key. #}
-{% macro deid_shift_days(person_key) -%}
+{# Per-person date shift in days: 1 to 180, either direction, never 0. Stable for a key.
+   The purpose prefix keeps shifts of different subjects (OMOP persons: 'shift'; payer
+   members: 'member_shift', 22.1) unrelated to each other. #}
+{% macro deid_shift_days(person_key, purpose='shift') -%}
     (
         with h as (
-            select ('x' || substr(encode(hmac('shift:' || ({{ person_key }})::text, {{ deid_key() }}, 'sha256'), 'hex'), 1, 8))::bit(32)::bigint as v
+            select ('x' || substr(encode(hmac('{{ purpose }}:' || ({{ person_key }})::text, {{ deid_key() }}, 'sha256'), 'hex'), 1, 8))::bit(32)::bigint as v
         )
         select ((v % 180) + 1)::integer * (case when (v / 180) % 2 = 0 then 1 else -1 end)
         from h
@@ -34,16 +36,20 @@
     {% endif %}
 {% endmacro %}
 
-{# on-run-end: researchers may use the shareable schema (table grants come from dbt). #}
+{# on-run-end: researchers may use the shareable schemas (table grants come from dbt):
+   omop_shareable (R4) and gold_shareable (the healthcare gold export, 22.1). #}
 {% macro grant_shareable_usage() %}
     {% if execute %}
-        {% set ready = run_query("select (select count(*) from pg_roles where rolname = 'dip_researcher') * (select count(*) from pg_namespace where nspname = 'omop_shareable')").columns[0].values()[0] %}
-        {% if ready %}
-            grant usage on schema omop_shareable to dip_researcher;
-        {% else %}
-            {{ log("role dip_researcher or schema omop_shareable missing; no usage grant", info=True) }}
-            select 1;
-        {% endif %}
+        {% set grants = [] %}
+        {% for schema in ['omop_shareable', 'gold_shareable'] %}
+            {% set ready = run_query("select (select count(*) from pg_roles where rolname = 'dip_researcher') * (select count(*) from pg_namespace where nspname = '" ~ schema ~ "')").columns[0].values()[0] %}
+            {% if ready %}
+                {% do grants.append("grant usage on schema " ~ schema ~ " to dip_researcher;") %}
+            {% else %}
+                {{ log("role dip_researcher or schema " ~ schema ~ " missing; no usage grant", info=True) }}
+            {% endif %}
+        {% endfor %}
+        {{ grants | join(" ") if grants else "select 1;" }}
     {% endif %}
 {% endmacro %}
 

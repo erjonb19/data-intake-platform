@@ -444,7 +444,10 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
 - [ ] Healthcare and finance as separate tenants, with row-level security and quotas: not
   yet built (20.3)
 - [ ] A vendor portal: not yet built (20.4)
-- [ ] The governed clinical agent reads this platform's gold layer: not yet built (22.1)
+- [x] A versioned, de-identified export of the healthcare gold layer for the governed clinical
+  agent, with a contract between the two repos and a check in the kind E2E
+  (`packs/healthcare/exports/healthcare_gold/v1.yaml`, `dip/gold_export.py`, `docs/exports.md`;
+  22.1)
 
 **Project**
 

@@ -47,13 +47,28 @@ models:
       +schema: omop
       +materialized: table
     deid:
-      # Restricted: the person -> pseudonym and date-shift map. Never granted to anyone.
+      # Restricted: the person (and, 22.1, member) -> pseudonym and date-shift maps.
+      # Never granted to anyone.
       +schema: deid
       +materialized: table
     shareable:
-      # Shareable tier: de-identified OMOP. The only schema researchers can read.
+      # Shareable tier: de-identified OMOP. With gold_shareable, the only schemas
+      # researchers can read.
       +schema: omop_shareable
       +materialized: table
+      +grants:
+        select: ["dip_researcher"]
+    gold_shareable:
+      # 22.1: the shareable tier of the healthcare gold layer (eligibility, claims), what the
+      # healthcare gold export writes. Its own schema, not omop_shareable: it is not OMOP,
+      # and the cohort reader (R7) gets nothing of it. Built on demand, with both feeds
+      # loaded (`dbt build --select tag:healthcare.gold_export`); file_feed keeps it out of
+      # the FHIR DAG. Its columns are an enforced dbt model contract (_gold_shareable.yml).
+      +schema: gold_shareable
+      +materialized: table
+      +tags: ["file_feed", "healthcare.gold_export"]
+      +contract:
+        enforced: true
       +grants:
         select: ["dip_researcher"]
 

@@ -11,6 +11,9 @@
   dbt <args...>                run dbt against the warehouse, e.g. `dbt build`
   extract build --version V    write a versioned, checksummed extract of omop_shareable
   extract verify --version V   rebuild (dbt build) and diff byte for byte against version V
+    --package healthcare-gold  instead: the de-identified healthcare gold export (22.1,
+                               gold_shareable, contract packs/healthcare/exports/;
+                               docs/exports.md), version 1.MINOR.PATCH
   mcp-serve [--port P]         the MCP server (Streamable HTTP, /mcp) for the agents;
                                keys: DIP_AGENT_KEYS = {"<agent>": "<sha256 of its key>"}
   triage run                   the triage agent against an MCP server (DIP_MCP_URL, its
@@ -194,28 +197,38 @@ def _warehouse() -> Warehouse:
 
 
 def _extract(args: argparse.Namespace) -> int:
-    from dip import extract
+    from dip import extract, gold_export
     from dip.dbt_runner import run_dbt
 
+    # The package: the OMOP research extract (R5) or the healthcare gold export (22.1).
+    if args.package == gold_export.NAME:
+        gold_export.check_version(args.version)  # before `verify` reads or deletes anything
+        builder, schema = gold_export.build_files, gold_export.SCHEMA
+        files_prefix = "extracts/healthcare_gold"
+        tables = [t["name"] for t in gold_export.load_contract()["tables"]]
+        out, dbt_args = args.out or gold_export.DEFAULT_OUT, ("--select", gold_export.DBT_SELECT)
+    else:
+        builder, schema, files_prefix = extract.build_files, extract.SCHEMA, "extracts"
+        tables = list(extract.TABLES)
+        out, dbt_args = args.out or Path("data/extracts"), ()
     conn = _warehouse().conn
     if args.action == "build":
         from dip import lineage
 
-        r = extract.build(conn, args.out, args.version, args.license)
-        lineage.extract_event(
-            lineage.Emitter(), os.environ["DIP_WAREHOUSE_DSN"], r, list(extract.TABLES)
-        )
+        r = extract.write(builder(conn, args.version, args.license), out, args.version)
+        lineage.extract_event(lineage.Emitter(), os.environ["DIP_WAREHOUSE_DSN"], r, tables,
+                              schema, files_prefix)  # fmt: skip
         state = "reproduced the existing" if r.reproduced_existing else "wrote"
         print(f"{state} extract {args.version} at {r.path} (manifest sha256 {r.manifest_sha256})")
         return 0
-    published = args.out / args.version
+    published = out / args.version
     if not (published / extract.MANIFEST).is_file():
         print(f"no published extract at {published}", file=sys.stderr)
         return 2
-    run_dbt(os.environ["DIP_WAREHOUSE_DSN"], "build")
-    rebuilt = args.out / f".verify-{args.version}"
+    run_dbt(os.environ["DIP_WAREHOUSE_DSN"], "build", *dbt_args)
+    rebuilt = out / f".verify-{args.version}"
     shutil.rmtree(rebuilt, ignore_errors=True)
-    for name, data in extract.build_files(conn, args.version, args.license).items():
+    for name, data in builder(conn, args.version, args.license).items():
         (rebuilt / name).parent.mkdir(parents=True, exist_ok=True)
         (rebuilt / name).write_bytes(data)
     differences = extract.diff(published, rebuilt)
@@ -686,7 +699,9 @@ def main(argv: list[str] | None = None) -> int:
     ext = sub.add_parser("extract")
     ext.add_argument("action", choices=["build", "verify"])
     ext.add_argument("--version", required=True)
-    ext.add_argument("--out", type=Path, default=Path("data/extracts"))
+    ext.add_argument("--package", choices=["omop", "healthcare-gold"], default="omop")
+    # Default: data/extracts (omop), data/extracts/healthcare_gold (healthcare-gold).
+    ext.add_argument("--out", type=Path, default=None)
     # Default: CC0-1.0 for synthetic sources; ODbL-1.0 (required) for MIMIC-derived ones.
     ext.add_argument("--license", default=None)
     dbt = sub.add_parser("dbt")

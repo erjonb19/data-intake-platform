@@ -1,0 +1,194 @@
+# The healthcare gold export's contract, version 1 (22.1): what the de-identified export
+# of gold.member_eligibility and gold.claim_line holds, for the governed clinical agent
+# (erjonb19/governed-clinical-agent, its item 26), which reads it with DuckDB.
+#
+# Every package built under this contract (`python -m dip extract build --package
+# healthcare-gold --version 1.m.p`) has exactly these tables, columns, types and primary
+# keys: `dip extract build` refuses to write one that differs, tests/unit/test_gold_export.py
+# fails CI when the dbt models' declared columns (dbt model contracts, enforced at build)
+# and this file disagree, and the kind E2E checks a real package against it. The same test
+# holds a frozen copy of v1's tables, columns, types, keys and nullability: changing a
+# table, column, type, key or nullability means a new contract version (v2.yaml) and
+# package versions 2.x.y; this file is never edited in place except for wording. docs/exports.md is
+# the reader's guide. All data is synthetic.
+name: healthcare_gold
+version: 1
+package_name: dip-healthcare-gold
+producer: erjonb19/data-intake-platform
+# Package versions are MAJOR.MINOR.PATCH with MAJOR equal to this contract's version.
+package_version_pattern: "^1\\.[0-9]+\\.[0-9]+$"
+csv:
+  encoding: utf-8
+  delimiter: ","
+  quote: '"'
+  header: true
+  line_terminator: "\n"
+  # An empty field would be NULL; no column in v1 is nullable.
+  null_string: ""
+# Ages are top-coded relative to this date (dbt var deid_reference_date).
+deid_reference_date: "2026-01-01"
+phi_rules:
+  - Every identifier is a keyed pseudonym (HMAC-SHA256 with the platform's de-identification
+    key, a 60-bit integer). Member ids use their own HMAC domain, so a member id is not equal
+    to, and cannot be computed from, an OMOP shareable person id. (Records can still be
+    linked by their content; see the residual risks in docs/exports.md.) The key never
+    leaves the platform; only its fingerprint is in datapackage.json.
+  - Each member has one date shift, 1 to 180 days either way, never 0, from the same key.
+    The member's only exported dates, service dates, move by it, so intervals between a
+    member's services are exact. The shift is not published, but the date window bounds it
+    (the next rule).
+  - Residual risk, accepted for now with synthetic data - every real service date lies in
+    2020-01-01 to 2026-01-01 (the claims generator drops earlier lines; Synthea ends on the
+    reference date above), so a member's shift s satisfies
+    max(service_date) - 2026-01-01 <= s <= min(service_date) - 2020-01-01 on the exported
+    dates. Shifted dates from 2020-03-15 to 2026-03-10, for example, pin s between +68 and
+    +74 days. A member with many claims across the window has s known to within days, and
+    with it every real service date, including a newborn's first service (near birth) and
+    a decedent's last (near death). A stronger mitigation (coarsening dates, or suppressing
+    dates near the window's edges) is the owner's decision and a new contract version. The
+    OMOP shareable tier has a similar property (share_observation_period's
+    observation_period_end_date is often the shifted Synthea end date).
+  - No coverage dates. The payer feeds start coverage at max(birth date, 2020-01-01) and
+    end it at death, so a shifted coverage start would reveal the shift (and every real
+    service date) or the birth date, and a coverage end the death date.
+  - Year of birth only, from the shifted birth date. Members 90 or older on the reference
+    date get the year that makes them exactly 90 (1936).
+  - Never exported - names, birth date, coverage dates, the payer member id, patient_ref (the link to the
+    clinical record), source claim and claim line ids, file names, file dates, receive times
+    and file hashes.
+  - Not a certified HIPAA Safe Harbor or Expert Determination process. Small cells are the
+    reader's to suppress (the governed agent's PHI guard does).
+tables:
+  - name: member_eligibility
+    path: data/member_eligibility.csv
+    primary_key: member_id
+    description: >
+      One row per member the payer ever listed, from the newest eligibility file that lists
+      them (gold.member_eligibility, de-identified).
+    columns:
+      - name: member_id
+        pg_type: bigint
+        duckdb_type: BIGINT
+        nullable: false
+        deid: pseudonym
+        description: Pseudonymous member id. Joins claim_line.member_id.
+      - name: year_of_birth
+        pg_type: integer
+        duckdb_type: INTEGER
+        nullable: false
+        deid: year only, 90+ top-coded
+        description: >
+          Year of birth (from the shifted birth date). Members 90 or older on the
+          reference date are given 1936, so 1936 means born in 1936 or earlier.
+      - name: sex
+        pg_type: text
+        duckdb_type: VARCHAR
+        nullable: false
+        deid: none
+        description: F, M or U, as the payer sends it.
+      - name: plan_code
+        pg_type: text
+        duckdb_type: VARCHAR
+        nullable: false
+        deid: none
+        description: HMO, PPO, EPO or HDHP.
+      - name: in_latest_file
+        pg_type: boolean
+        duckdb_type: BOOLEAN
+        nullable: false
+        deid: none
+        description: >
+          true if the newest accepted eligibility file lists the member (a current member);
+          false for a member who was dropped (disenrolled) or whose row in it was quarantined.
+  - name: claim_line
+    path: data/claim_line.csv
+    primary_key: claim_line_id
+    description: >
+      One row per adjudicated claim line ever received, from the newest file that has it
+      (gold.claim_line, de-identified). A line's member may be missing from
+      member_eligibility (a data quality finding the platform reports, not a reason to drop it).
+    columns:
+      - name: claim_line_id
+        pg_type: bigint
+        duckdb_type: BIGINT
+        nullable: false
+        deid: pseudonym
+        description: Pseudonymous claim line id.
+      - name: claim_id
+        pg_type: bigint
+        duckdb_type: BIGINT
+        nullable: false
+        deid: pseudonym
+        description: Pseudonymous claim id; the lines of one claim share it.
+      - name: line_number
+        pg_type: integer
+        duckdb_type: INTEGER
+        nullable: false
+        deid: none
+        description: Line number within the claim (1 to 999).
+      - name: member_id
+        pg_type: bigint
+        duckdb_type: BIGINT
+        nullable: false
+        deid: pseudonym
+        description: Pseudonymous member id, the same as member_eligibility.member_id.
+      - name: service_date
+        pg_type: date
+        duckdb_type: DATE
+        nullable: false
+        deid: shifted
+        description: Date of service, shifted by the member's offset.
+      - name: place_of_service
+        pg_type: text
+        duckdb_type: VARCHAR
+        nullable: false
+        deid: none
+        description: CMS place-of-service code (11 office, 21 inpatient, 23 emergency room, ...).
+      - name: procedure_code
+        pg_type: text
+        duckdb_type: VARCHAR
+        nullable: false
+        deid: none
+        description: The service's code in procedure_system.
+      - name: procedure_system
+        pg_type: text
+        duckdb_type: VARCHAR
+        nullable: false
+        deid: none
+        description: SNOMED, CDT, LOINC, CVX or LOCAL.
+      - name: billed_amount
+        pg_type: numeric(12,2)
+        duckdb_type: DECIMAL(12,2)
+        nullable: false
+        deid: none
+        description: Amount billed, in dollars.
+      - name: allowed_amount
+        pg_type: numeric(12,2)
+        duckdb_type: DECIMAL(12,2)
+        nullable: false
+        deid: none
+        description: Amount the payer allows.
+      - name: paid_amount
+        pg_type: numeric(12,2)
+        duckdb_type: DECIMAL(12,2)
+        nullable: false
+        deid: none
+        description: Amount the payer paid.
+      - name: coinsurance_amount
+        pg_type: numeric(12,2)
+        duckdb_type: DECIMAL(12,2)
+        nullable: false
+        deid: none
+        description: The member's coinsurance.
+      - name: deductible_amount
+        pg_type: numeric(12,2)
+        duckdb_type: DECIMAL(12,2)
+        nullable: false
+        deid: none
+        description: The member's deductible.
+      - name: payer
+        pg_type: text
+        duckdb_type: VARCHAR
+        nullable: false
+        deid: none
+        description: The payer's name (an organization, synthetic).

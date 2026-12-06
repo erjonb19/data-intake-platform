@@ -8,6 +8,9 @@ twice from the same raw inputs, code and key gives byte-identical files.
 
 A published version is immutable: building it again either reproduces it exactly (and
 says so) or fails, and the caller has to choose a new version.
+
+The healthcare gold export (22.1, dip/gold_export.py) is built with the same pieces:
+`_table_csv`, `resource`, `finish` and `write`.
 """
 
 from __future__ import annotations
@@ -42,6 +45,7 @@ PG_TO_FRICTIONLESS = {
     "integer": "integer",
     "numeric": "number",
     "date": "date",
+    "boolean": "boolean",
     "timestamp without time zone": "datetime",
     "character varying": "string",
     "text": "string",
@@ -146,21 +150,24 @@ def _query(conn: Any, sql: str, params: tuple = ()) -> list[tuple]:
     return rows
 
 
-def _columns(conn: Any, table: str) -> list[tuple[str, str]]:
+def _columns(conn: Any, table: str, schema: str = SCHEMA) -> list[tuple[str, str]]:
     return [
         (name, dtype)
         for name, dtype in _query(
             conn,
             "select column_name, data_type from information_schema.columns"
             " where table_schema = %s and table_name = %s order by ordinal_position",
-            (SCHEMA, table),
+            (schema, table),
         )
     ]
 
 
-def _table_csv(conn: Any, table: str, pk: str, columns: list[tuple[str, str]]) -> bytes:
+def _table_csv(
+    conn: Any, table: str, pk: str, columns: list[tuple[str, str]], schema: str = SCHEMA
+) -> bytes:
+    # Every name is from a package's fixed table list or information_schema, never input.
     select = ", ".join(f"{name}::text" for name, _ in columns)
-    rows = _query(conn, f"select {select} from {SCHEMA}.{table} order by {pk}")
+    rows = _query(conn, f"select {select} from {schema}.{table} order by {pk}")
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerow([name for name, _ in columns])
@@ -224,23 +231,7 @@ def build_files(
         data = _table_csv(conn, table, pk, columns)
         path = f"data/{table}.csv"
         files[path] = data
-        resources.append(
-            {
-                "name": table,
-                "path": path,
-                "format": "csv",
-                "mediatype": "text/csv",
-                "encoding": "utf-8",
-                "bytes": len(data),
-                "hash": f"sha256:{_sha256(data)}",
-                "schema": {
-                    "fields": [
-                        {"name": n, "type": PG_TO_FRICTIONLESS.get(t, "string")} for n, t in columns
-                    ],
-                    "primaryKey": [pk],
-                },
-            }
-        )
+        resources.append(resource(table, path, data, columns, pk))
     if mimic:
         descriptor = {
             "profile": "data-package",
@@ -275,6 +266,32 @@ def build_files(
         }
     descriptor["provenance"] = _provenance(conn, git_commit, sources)
     descriptor["resources"] = resources
+    return finish(files, descriptor)
+
+
+def resource(
+    table: str, path: str, data: bytes, columns: list[tuple[str, str]], pk: str
+) -> dict[str, Any]:
+    """The Frictionless tabular resource for one CSV file of a package."""
+    return {
+        "name": table,
+        "path": path,
+        "format": "csv",
+        "mediatype": "text/csv",
+        "encoding": "utf-8",
+        "bytes": len(data),
+        "hash": f"sha256:{_sha256(data)}",
+        "schema": {
+            "fields": [
+                {"name": n, "type": PG_TO_FRICTIONLESS.get(t, "string")} for n, t in columns
+            ],
+            "primaryKey": [pk],
+        },
+    }
+
+
+def finish(files: dict[str, bytes], descriptor: dict[str, Any]) -> dict[str, bytes]:
+    """Add datapackage.json and the manifest (the sha256 of every other file) to files."""
     files[DESCRIPTOR] = (json.dumps(descriptor, indent=2, sort_keys=True) + "\n").encode("utf-8")
     files[MANIFEST] = "".join(f"{_sha256(files[name])}  {name}\n" for name in sorted(files)).encode(
         "utf-8"
@@ -289,7 +306,12 @@ def build(
     license_id: str | None = None,
     git_commit: str | None = None,
 ) -> BuildResult:
-    files = build_files(conn, version, license_id, git_commit)
+    return write(build_files(conn, version, license_id, git_commit), out_root, version)
+
+
+def write(files: dict[str, bytes], out_root: Path, version: str) -> BuildResult:
+    """Write a package to out_root/version once. Building a published version again either
+    reproduces it exactly (nothing is written) or is refused."""
     target = out_root / version
     manifest_sha = _sha256(files[MANIFEST])
     if target.exists():

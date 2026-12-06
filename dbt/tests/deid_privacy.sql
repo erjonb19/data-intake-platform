@@ -120,8 +120,9 @@ join (
 {% endfor %}
 {% endif %}
 
--- 8. The researcher role can only read the shareable tier: no write, TRUNCATE or CREATE
---    anywhere, and no read outside omop_shareable (ops, ops_secret, vocab, dbt, ...).
+-- 8. The researcher role can only read the shareable tiers: no write, TRUNCATE or CREATE
+--    anywhere, and no read outside omop_shareable and gold_shareable (22.1) (ops,
+--    ops_secret, vocab, dbt, gold, deid, ...).
 union all
 select 'researcher role missing', 'dip_researcher'
 where not exists (select 1 from pg_roles where rolname = 'dip_researcher')
@@ -142,7 +143,7 @@ from pg_class as c
 join pg_namespace as n on n.oid = c.relnamespace
 where exists (select 1 from pg_roles where rolname = 'dip_researcher')
     and c.relkind in ('r', 'p', 'v', 'm', 'f')
-    and n.nspname not in ('pg_catalog', 'information_schema', 'omop_shareable')
+    and n.nspname not in ('pg_catalog', 'information_schema', 'omop_shareable', 'gold_shareable')
     and n.nspname not like 'pg_toast%'
     and n.nspname not like 'pg_temp%'
     and has_table_privilege('dip_researcher', c.oid, 'SELECT')
