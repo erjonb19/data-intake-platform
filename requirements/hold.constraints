@@ -1,0 +1,7 @@
+# Upper bounds every lock is compiled under (scripts/lock.py passes this file with -c).
+# Owner, 2026-12-05 (Dependabot #199): newer versions of these two need a package the repo
+# has never had, so they stay below them until the owner OKs it:
+# - deepdiff 9.x needs cachebox;
+# - importlib-metadata 10.2 needs lazy-importer (0.1.0 names no author or project URL).
+deepdiff<9
+importlib-metadata<10.2

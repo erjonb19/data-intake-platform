@@ -33,6 +33,9 @@ REQ = ROOT / "requirements"
 CUTOFF = REQ / "cutoff.timestamp"
 AIRFLOW_CONSTRAINTS = "requirements/airflow-3.4.0-py3.12.constraints"
 PYTHON = "3.12"
+# Owner, 2026-12-05: upper bounds for every lock (packages whose next version would bring a
+# new dependency); see the file.
+HOLD = "requirements/hold.constraints"
 COOLDOWN = timedelta(days=7)
 
 # lock file -> (sources, extra uv arguments). Paths are relative to the repo root.
@@ -57,7 +60,8 @@ def cutoff() -> str:
 
 def compile_lock(name: str, out: Path, uv: str) -> None:
     sources, extra = LOCKS[name]
-    cmd = [uv, "pip", "compile", *sources, *extra, "--universal", "--python-version", PYTHON,
+    cmd = [uv, "pip", "compile", *sources, *extra, "-c", HOLD, "--universal",
+           "--python-version", PYTHON,
            "--generate-hashes", "--exclude-newer", cutoff(), "--quiet",
            "--custom-compile-command", "python scripts/lock.py",
            "--output-file", str(out)]  # fmt: skip
@@ -76,9 +80,15 @@ def main(argv: list[str] | None = None) -> int:
         when = (datetime.now(UTC) - COOLDOWN).replace(hour=0, minute=0, second=0, microsecond=0)
         CUTOFF.write_text(when.strftime("%Y-%m-%dT%H:%M:%SZ") + "\n", encoding="utf-8")
     if not args.check:
-        for name in LOCKS:
-            compile_lock(name, REQ / name, args.uv)
-            print(f"wrote requirements/{name}")
+        # Into an empty file, then over the lock: uv keeps the versions an existing output
+        # file names, so compiling in place would never move them, while --check compiles
+        # from nothing (found taking Dependabot #199, 2026-12-05).
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in LOCKS:
+                fresh = Path(tmp) / name
+                compile_lock(name, fresh, args.uv)
+                (REQ / name).write_bytes(fresh.read_bytes())
+                print(f"wrote requirements/{name}")
         return 0
 
     stale = []

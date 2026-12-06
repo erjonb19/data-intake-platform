@@ -35,6 +35,13 @@ been public for a week before a lock can pick it up.
 It is not a `.txt` file on purpose: Dependabot's pip updater reads every `requirements/*.txt` as
 a requirements file, and a timestamp there failed every pip update (2026-11-23).
 
+## Held versions
+
+`hold.constraints` caps packages for every lock (`scripts/lock.py` passes it with `-c`), for a
+version the owner has not taken yet; each line says why and since when. Dependabot's ignore
+rules (`.github/dependabot.yml`) hold the same versions, so it does not propose them. Not a
+`.txt` file, for the same reason as the cutoff.
+
 ## Commands
 
 ```bash
