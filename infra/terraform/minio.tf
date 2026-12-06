@@ -5,6 +5,11 @@
 # whatever client writes it, with no client change. Objects already stored stay as they
 # were until rewritten (bucket encryption applies to new writes only). Losing the key loses
 # the objects: it goes with the cluster (a new cluster makes a new key and a new volume).
+locals {
+  minio_kms_key_version = "dip-minio-key-1" # not secret: names the key, not its bytes
+}
+
+# No keepers: a new key would make every object stored under the old one unreadable.
 resource "random_bytes" "minio_kms" {
   length = 32
 }
@@ -56,10 +61,14 @@ resource "kubernetes_deployment_v1" "minio" {
     template {
       metadata {
         labels = { app = "minio" }
-        # 24.38: a changed Secret (the KMS key added to an existing cluster) restarts MinIO,
-        # which reads it only at start.
+        # 24.38: MinIO reads its KMS key only at start, so the key's version is on the pod
+        # template: an existing cluster restarts MinIO when the key is added (if the key is
+        # ever replaced by hand, bump local.minio_kms_key_version). Known at plan on purpose:
+        # a hash of the Secret's data is unknown while random_bytes is being created, and the
+        # kubernetes provider (legacy SDK) planned no change at all for the Deployment then,
+        # so the old pod kept running without the key (PR #215's upgrade run).
         annotations = {
-          "dip/config-sha" = sha256(jsonencode(kubernetes_secret_v1.minio.data))
+          "dip/minio-kms-key" = local.minio_kms_key_version
         }
       }
 
@@ -374,7 +383,9 @@ resource "kubernetes_job_v1" "minio_encryption" {
     create = "5m"
   }
 
-  depends_on = [kubernetes_job_v1.minio_buckets]
+  # After MinIO has restarted with the key: the Deployment (wait_for_rollout) is updated
+  # after the Secret it reads, and this Job is created after both.
+  depends_on = [kubernetes_job_v1.minio_buckets, kubernetes_deployment_v1.minio, kubernetes_secret_v1.minio]
 }
 
 # 24.13: MinIO root's credentials for the mc Jobs, and the passwords those Jobs give the

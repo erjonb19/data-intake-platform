@@ -26,9 +26,28 @@ def test_the_kms_key_is_generated_not_written_down():
     assert 'MINIO_KMS_SECRET_KEY = "dip-minio-key:${random_bytes.minio_kms.base64}"' in secret
 
 
-def test_minio_restarts_when_its_secret_changes():
+def test_minio_restarts_with_the_key_on_an_existing_cluster():
+    """The pod template carries the key's version, a value known at plan time. A hash of
+    the Secret's data is unknown while random_bytes is created, and the kubernetes provider
+    then planned no change for the Deployment: on PR #215's upgrade run MinIO kept its old
+    pod, without the key, and the SSE Job failed."""
+    minio = (TF / "minio.tf").read_text("utf-8")
+    deployment = block(minio, "kubernetes_deployment_v1", "minio")
+    assert '"dip/minio-kms-key" = local.minio_kms_key_version' in deployment
+    annotations = re.search(r"annotations = \{(.*?)\}", deployment, re.S).group(1)
+    for unknown_at_plan in ("random_bytes", "kubernetes_secret_v1", ".data"):
+        assert unknown_at_plan not in annotations
+    assert re.search(r'minio_kms_key_version = "[^"]+"', minio)
+    assert "keepers" not in block(minio, "random_bytes", "minio_kms")  # never a silent new key
+
+
+def test_the_sse_job_waits_for_minio_to_restart_with_the_key():
+    job = block((TF / "minio.tf").read_text("utf-8"), "kubernetes_job_v1", "minio_encryption")
+    depends = re.search(r"depends_on = \[([^\]]*)\]", job).group(1)
+    assert "kubernetes_deployment_v1.minio" in depends
+    assert "kubernetes_secret_v1.minio" in depends
     deployment = block((TF / "minio.tf").read_text("utf-8"), "kubernetes_deployment_v1", "minio")
-    assert '"dip/config-sha" = sha256(jsonencode(kubernetes_secret_v1.minio.data))' in deployment
+    assert "wait_for_rollout = true" in deployment
 
 
 def test_every_bucket_defaults_to_sse_s3():

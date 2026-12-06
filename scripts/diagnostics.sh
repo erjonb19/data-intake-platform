@@ -14,7 +14,18 @@ kubectl describe pods -A > "$out/pods-describe.txt" 2>&1 || true
 
 kubectl get pods -A --no-headers -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name 2>/dev/null |
   while read -r ns pod; do
-    kubectl logs -n "$ns" "$pod" --all-containers --prefix > "$out/logs/$ns.$pod.log" 2>&1 || true
+    # One container at a time, init containers included, with the previous run of each:
+    # `--all-containers` fails whole while any container waits (a crash-looping init
+    # container, then PodInitializing), which hid minio-sse's error (24.38).
+    containers="$(kubectl get pod -n "$ns" "$pod" \
+      -o jsonpath='{range .spec.initContainers[*]}{.name}{" "}{end}{range .spec.containers[*]}{.name}{" "}{end}' 2>/dev/null || true)"
+    for c in $containers; do
+      for prev in false true; do
+        logs="$(kubectl logs -n "$ns" "$pod" -c "$c" --previous="$prev" 2>/dev/null || true)"
+        [[ -n "$logs" ]] || continue
+        { echo "=== $c$([[ $prev == true ]] && echo ' (previous run)')"; echo "$logs"; }
+      done
+    done > "$out/logs/$ns.$pod.log"
   done
 
 # The warehouse's ops schema (intake files, quarantine, DQ results): synthetic data only.
