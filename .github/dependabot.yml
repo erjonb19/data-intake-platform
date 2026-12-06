@@ -24,6 +24,12 @@ updates:
       # update-types did not stop a grouped PR widening the range (#125, #141), so by version:
       - dependency-name: paramiko
         versions: [">=5.2"]
+      # Owner, 2026-12-05 (#199): the next versions of these need a package the repo has
+      # never had (cachebox, lazy-importer); requirements/hold.constraints holds every lock.
+      - dependency-name: deepdiff
+        versions: [">=9"]
+      - dependency-name: importlib-metadata
+        versions: [">=10.2"]
     groups:
       python:
         patterns: ["*"]
