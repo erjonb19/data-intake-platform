@@ -22,6 +22,13 @@ Apache-2.0.
 
 ## Order of work (set by the user on 2026-11-08)
 
+**Owner's decisions, 2026-12-05:** next, in this order: 16.2 (#206), 22.1, 19.3 (the 1M run's
+out-of-memory error fixed before #207 merges), 16.4, then 24.38's second part. Stage 20 and
+19.4 are dropped; Stages 17 and 18 stay deferred; Stage 15 and 16.3 not now. 19.2, 21.1,
+21.2, 22.2 (#204) and 23.2 stay the owner's. Dependabot #199: `deepdiff` and
+`importlib-metadata` held below the versions that need a new package; #200 after it, with one
+live check under the $5 cap.
+
 **Owner's decisions, 2026-12-03 (the order of work stays as below):** Stage 19 runs 19.1 and
 19.3 (19.2 held for the owner, 19.4 dropped); Stage 16 runs 16.2 and 16.4 (16.3 not now);
 Stage 20 is not planned; Stage 21's two items are held for the owner, who writes their core
@@ -406,8 +413,11 @@ Incident: the first bottleneck the load test finds (write-up in `docs/incidents.
   catalog, bronze written as Iceberg, read by dbt through DuckDB or Trino. Only if the
   memory rule allows, measured in the PR
   Dropped (owner, 2026-12-03). 19.1 to 19.3 go ahead on GitHub runners at $0.
+  Dropped (owner, 2026-12-05).
 
 ## Stage 20: Users and tenants
+
+**Dropped (owner, 2026-12-05):** none of 20.1 to 20.5 will be built.
 
 **Not planned (owner, 2026-12-03):** no Keycloak (20.1), so 20.1 to 20.5 are not planned. Access
 stays per-agent API keys and per-person approval tokens (24.11).
