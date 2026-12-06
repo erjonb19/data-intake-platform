@@ -5,7 +5,7 @@
     "caller": {
      "type": "direct"
     },
-    "id": "toolu_01VxMTqahJaAQgR6upPGSZby",
+    "id": "toolu_01JgVtfFY9idPYYpY8mrAg79",
     "input": {
      "incident_id": 1
     },
@@ -36,18 +36,13 @@
  {
   "content": [
    {
-    "signature": "CAQSuAUKEAgUGAI4AUIIdGhpbmtpbmcSDOh6mW2ar/k0a7hURBoM+TyQ8Z/Oxb05wsXkIjCwh3ssN5RzN9niHYUclOzDLUAXma9+TDZ0CNDNLvmjx4tqGO207aDqKTpEHZCk9Acq1QQc9I+aJVTyIrUUV/URfAIVlZnygLTz49xAompVeIpjyUzFmYeGlAR8f9m+vonwJXwCegHYCURnODJlWmD7KIq9Sxh1+iq9GxFh4mnIcWTJhD8EXxMOMnh5k2spkKdZeDQIIJZMye5wMt2IAGrBz6fbUiEcuQvxcCC1KnyjdJeljZN6fHSUF7rOFw/Gw/Ni8s0mqif7gee4+GhTyQBoQlomysJDuruDQZCULZRP9e5K8NUx7JGY6QYbEhnToexbwZoAhe7dyXBjMDVffNUqX18Y5r261QZ0W7/O/H21+yZvtu4aPJHdpmVWdHC7O3aksJoIdbkuCjNaiAz0tRZy8jph6jaZF9e6T8Ve3gfKylrw52rLkH11NXl6XoxqRireLLjlfDc75PXnXgN5UACQrCoLTsWcwIQT6b8bziqGA6T8Mii7wC98K6bgT8ZxijtmOSCZpK1qE58SpSpdIouBgwcOHo1yJM5XFMoVfy2b/ragwRvsaH+ZoSSLlkeHdtCRBkZgPYylQ4K2F/HgG+UyQsnRxyzl2JhvCbLx1VoIqp9L+T49hvDvPsVvREFMIMM3nNKypq1oVmqi8ckzTNl1/f8ge9pg0hGnme3PCcJzdF9QNeHpmwZtMOsxIpGJ6HKqq+6IlGTFQqRY2QSJuzck4nWvLdZFFLFnNAOjp/Qh5IK1MixBfKoZ2ghuGGo/q9qzqEPc43b365pjUUmh7N4Mq9AHJx97ObBWTHnHj5BPXGiNJgYG5D9EIRUuL2JIUZ6+fJunta5s28r+Z4fOG8S2o1ZxRNBCiwcYAQ==",
-    "thinking": "",
-    "type": "thinking"
-   },
-   {
     "caller": {
      "type": "direct"
     },
-    "id": "toolu_01L4DyutQzp94HXasrYognoZ",
+    "id": "toolu_01ExQRst8JeKF93ut2zgjUFX",
     "input": {
      "feed": "healthcare.eligibility",
-     "limit": 10
+     "limit": 20
     },
     "name": "get_feed_history",
     "type": "tool_use"
@@ -56,7 +51,7 @@
     "caller": {
      "type": "direct"
     },
-    "id": "toolu_01V4FLBS8s1ZhnAKAH1dtnSZ",
+    "id": "toolu_01EGbyxkBLLXF3k6nXVRFdQx",
     "input": {
      "feed": "healthcare.eligibility",
      "metric": "freshness_seconds"
@@ -66,7 +61,7 @@
    }
   ],
   "model": "claude-haiku-5-5",
-  "request_sha256": "e5b3ac64424f5ecffd1f4851a81809bc1764c81dff4d4c8accba2449351f1bf4",
+  "request_sha256": "500e9c7c7eebcc3d4bc3320afd5285e99c9deb20fde0962c7562473abba2732a",
   "stop_reason": "tool_use",
   "usage": {
    "cache_creation": {
@@ -77,9 +72,9 @@
    "cache_read_input_tokens": 4734,
    "inference_geo": "global",
    "input_tokens": 2,
-   "output_tokens": 188,
+   "output_tokens": 164,
    "output_tokens_details": {
-    "thinking_tokens": 23
+    "thinking_tokens": 0
    },
    "service_tier": "standard",
    "speed": "standard"
@@ -88,7 +83,7 @@
  {
   "content": [
    {
-    "signature": "CAQSuAcKEAgUGAI4AUIIdGhpbmtpbmcSDBM82pf5tqZcne0rHxoMXYavpcy/uKyG+ow1IjD7BB5+e+74n2vBqR86yVEBfeaN0G90pAxTj3aoNwVrhxjUZYYL/Nm15iyzCXxBGeIq1QY8mUvnKHMpNi3mnju4SqTZAYzSKpjWRrxChGmBqy0JOnivunjVYUZHWGMc26GtFxXdzrJARmJQgBs7g74Win5Zb+UUEkYGxRIkx626DTlRkJ7DVtNH51tYO9ztErzBJyBFP2A+I0luYrHjUlfLzJ6wa/8h2OWsRMACAKLev1Fs9EwEimJL5lpVSLByowV7EF3NNZM48s/TuEXyhxTcBs4zUNI1NoQ8DgLJ42E2hMsnpip5w2IHFMMnX6s+u/pylXm1qmQa2Jg3wc7C5/nntsTEjqqUjomiJRXShNf76gKMSwIhD66iB8ISkdA0KMjp5bH04nDyQMrZjoUSQYe94djja6iGQz7NSWtlgmU8+tXVf5dZd8e30EX+Z393OKizhrxLisfUf0z7OyeZ12F6/ehbHjzmOjl5D5yGN7zVYwk2tVzMUUOF6gn34DhVDdcSzW+tPE5OZvGUJ5yLHP49MvhN/oq2pxbpvHRv9XJSmmWQlToBIVId410K0dMXVNIv+rp3uUT3E854PSi71b9RIoxHklzRl2LvhMBiKSoQ/5LQzaC3YTfSZ4E0lhYA79FILfIzAIi3NM6NVaHi7WVAGwdW70KtGdSyPUNGB/4ZH2TokzGHUOcWKOq9s36QehNfY/7XUNFEYlrPem+l2QuqU7SEzNmx1ph+0RNT8Vz1yqoZs3Df4o68XoNvXzgxJfKaAIywYDU4XtIAAiw/2lUVmJUYgjRuduNVLi+Yx+v5HCp9IwAgdLH4sERFYwH/M+qMRxUDSkdEehpg0g0c6Y0+ZtWbpBYT2On5Ru3HBzXsEmBFFPqANdnTm/XKvAzFbceI1zi6qGKFa2pECIhffWKDI3qx3lBrrnQGEKVyxjao1wHUcTUdCQ6tW5uFddkXvXHEFEazbPuL6gMV7Bl+1kWsaK+zGOwWLjjmsmKspZwAMi5CbDK9EXgpgERwawRcB34yYwUq+uuZ9i3REYeJQSc2w6U6P+uWp3gZyHgzs9kbolbHgfOUfI3aMX0AOeibJhzBERgjfrJb55mmnKfd7s0hrEfGWMCIe0wf5TlNThGSh4Hb0vnLueQGbFMz9EMa8UvTPUwXT2QGGAim0/vBKDg9z+LSSi0sQDIDAAC/l2YRsPeonK5G4HwFGAE=",
+    "signature": "CAQS5gYKEAgUGAI4AUIIdGhpbmtpbmcSDEKqwfmrqOQtO41ZNBoM8hYxPlWpXMpEGyGeIjAkjOYvHu8rrHHDZpjazKhAv7xOkyk/yaLYltIHi+fnV0htGu8TboxOWy2OXXkKOnkqgwYCNhd8RNeBXC6Xwk8P4U81hMYGr6+xFAW+3/O1SDKL3njWbcZkg9VHDrndJDGXnkpFK1yoLxPUxAxcv+A7mKXNGkq9ApxF4dvx7jB7dNH641uwWBHiUl7Lu6M6o6VKm+dI9TXOabHpJKz1dIzV6BsLIgFPuoJEjS04G06pQ6Imjht+sFN9lxs6sWjJj6AheoakwoRHrbUpZ/LeXw+sxXX7mHnsDw29KWBmUl2tom4zx1x277A8B89dpI9tfS68zH2JUY+synZqdXUrH7arK26dwTpl4Lxo9BESsTit3Vfegt9BvbqqfZbr2oUatMS/kyjQ9F4bCN3QDwPygyxP8vuFbg3eA1WdmxLAWzCSKksfCxWpOp4ESLPFXFk3hnd056/z3r+Stxy80OdfxUlF3pZ5W/JiZBCuK0IU6azNCqNScEmtiIUw2yl08HJrE1kuuQXMXA7da4USlzBQ/yninkUztn0mdm516pMrhFqvdQ8nRtCHINOMmt7e1HXH92JcLScIjmPaGaVcwbXQLp/gouUrbMO790rAGWpGhUO5NLvoMg6/Q360fHJ6OxcmkJ8pMtb/6rs8ukpurMYdCqxphfVM6kcYYPrP0MUjRsUV4Qq3I7b5l/UPyISPb8pjDgXjD1AeIpPua93A6KDUbqkC+39YK85I1YEEDGe2GAZVJsZfSLowu2Jt4JHpOf0tf2R8Dr03G0WM0MerpotmM5UrRvfXwVbmZJRKxq8zX+31uA16ST6yil34RkarswPhPT5G3tGNm9ba5YMrS9ph9+4zfOiqKGrxIyUdskvLpLcUhG3CbJLIWuK1uJ9v1is8XL5/bfVeFUf7QQY81XnrYwwMEqcw5LngX47OTBo3/v9F4lJxjwsyISmAzU7Jb/hh3d3l23l52p72/odCj9E0NIaS6TOYdQCIRvGuazqUVmFzFZwGwKs8iRZAibJ7w+22F3mXARe4g9HTktsLHNbG5f2BJTHYnnFElSKr8YGOK7WQ4X78GFBOgpptdcOrhAsd6G/eqql6uk4YAQ==",
     "thinking": "",
     "type": "thinking"
    },
@@ -96,7 +91,7 @@
     "caller": {
      "type": "direct"
     },
-    "id": "toolu_01RDLbBX1tRt9N4Mc2sgz2HX",
+    "id": "toolu_01D8Q8kQjySmwzifFseSgpAX",
     "input": {
      "dag_id": "intake__healthcare__eligibility",
      "limit": 5
@@ -108,29 +103,29 @@
     "caller": {
      "type": "direct"
     },
-    "id": "toolu_015y7gcsq23vGFrivv82rj1r",
+    "id": "toolu_01MQSTQyBh9gzwso5qEpBmJ6",
     "input": {
      "feed": "healthcare.eligibility"
     },
-    "name": "list_quarantine_groups",
+    "name": "get_contract",
     "type": "tool_use"
    }
   ],
   "model": "claude-haiku-5-5",
-  "request_sha256": "4b4997b2e8d7855bc7fda65b0158837ef77da2bbca4c6ba856f9eaac14e5d10f",
+  "request_sha256": "86dcd93637a369d4310a0604363d28ab3964c1e11671134ff3522fb7f0f83c6e",
   "stop_reason": "tool_use",
   "usage": {
    "cache_creation": {
     "ephemeral_1h_input_tokens": 0,
-    "ephemeral_5m_input_tokens": 287
+    "ephemeral_5m_input_tokens": 263
    },
-   "cache_creation_input_tokens": 287,
+   "cache_creation_input_tokens": 263,
    "cache_read_input_tokens": 5048,
    "inference_geo": "global",
    "input_tokens": 2,
-   "output_tokens": 232,
+   "output_tokens": 224,
    "output_tokens_details": {
-    "thinking_tokens": 86
+    "thinking_tokens": 83
    },
    "service_tier": "standard",
    "speed": "standard"
@@ -139,7 +134,7 @@
  {
   "content": [
    {
-    "signature": "CAQShgkKEAgUGAI4AUIIdGhpbmtpbmcSDOBcjDRYvVbfdfFGdRoMcnJHebAkiXR2UHDEIjBZumQ+j65TuIDdAADEsHS4AQOl5VJTBrxS23Fnd9y5yDTl9Qi9uPXJcqmiR7UnHPQqowgkM69LUBH7+VMdTrfiC0rCYjzm0g0d4wdWsyww6No72KlWDSlIuVE6kiLN6prVawdbY5N9dxZ1OrWroWYQ6X/1RJr+zZGeD3Ty88Uzzb+MptNTkPsHR9knipznVEoAEVRM9n2by0HEAi7BTrHoG53sxMF2l4hdHVBbBHjfDxLTXCPRN+qJuLmR/luodMOQa0h+nk4HAfS1tIvADZm/AMr5r6QWaajKBcqJGL4LlD+UajabWt9F0507UIDD3/XmSinBwI56etWK8kcPabk4mnC1OQ2xP6CTo8yJ+US8kJ8Wr71jWWAWV0gyIFsIyVlKZcKkgIdp1xJIFxSqPJ/IzIYidarEOYfGPYDQ+3uNmFdJ0ElhzRwvE0PBPp+Lwc4lJP9x6G+5mu+c5oMjaNiQLTShuhHj2TJFgzjFih9jXstiadHxGlq/Ol0HpUxVpTuqCI++1bAreqH4eMXp+48H7D1BY3EhN+xs2zhqy4MdvAuSkjyL/6Vugj94AiG0bRaf1zMsyyBUnM0gUtv1rHRtSKVC7xlrNWRB3YEBZmJHAnRKR2wtLsTxO9V42Y2V8XgXPV2OVnLFXEvoJ7+c096+7AuW96xQX/qBMPjP6DJBQWn4FYP9hlxXW7dVEAQWgfWmT7OqoNR/B9Wvj6mplAVyniCBkiC70G6gQvezJQQqSbyRBEPXvLqTC8YW/CCyuU6guBrFVWKIkhYduVoZFwr764M7Lx3H9jme5nPoVQ0MdwA7rONVWTfOvPcJPyr17MyQopgR7DpAKKkVEoFQOWCYqaxngeQhjt/7hBjiTcJ6X9CWq2Vy1Cwton+5V8r42PiJPuR6dJrtUq+MAzaJqhvooPqEjRHSYBwI5Dv6cTGVBwzsrK8K+YafexdQsprMJgpKD25JuGevlZsLjW89qYYZDKGwqxlvPyHLPd/PUuDP3SZb2x/IIVtXcnQtOeJH6s55N47JtiE8n0rMsWc9ultvSzIdaTUS8SHmKpI9yLoD0bZGgdeGDB82IwBlR7oNw4RXtZpqDepNmKy/HLEd9ugoR2ShuOYjm9AYxemDLR9ARVO6e7n+sUhgTp3c3BUYnToLfyHLs1S3TwOjRASgYI4MUvJ2B9GRIl0+v/Tcd6eR5BX9M6MZt/2nDv8ETrfR99qrO22s9525wD+Ik9Gm7/I+mQx/+hjF4Osp7YA2o+s0m0Qi6FAIVlNcXiMFehzwc+v6KuzUjfR3PzWHbVkziIgBuu+6NvctW1iXsU6d6mxxHhMQUzQ/PvkOrIAFuCaCpt4Kd7VL20oXDWHGPWTBrxJGhymhcF5V2Jj/mq1QTBvICFdQzCid3wFb/AvLwWVn9Y4UiIu+cvq+e62dRAPvYay5y+ZjDrDueGB99wCcSK5MQJm+Oq1vN9ltZ4eZ0GTwkolRrccuc9kYAQ==",
+    "signature": "CAQSzggKEAgUGAI4AUIIdGhpbmtpbmcSDHQCX5b0ptW+Q8V2shoMHIC+9iFRNMn85vDfIjCSlkyvhSeDMybKk4j8CI92ZK2XqACo51KQ7R8GioE/Bs0fWmezhAEOO6mdqi7BSJwq6wckB82OrXTMM4tne0PWN89pKrAaBv4nSa3UWCt2xcolOhWxw4Z6n8AQWCxH+Tr5hIxqS/adaSfx3CNfm3z8BkSVHpcCEF540Bs6p7231H6pnUTDQKAtwKPcB+qw2BaLMHbp4AHcthDjYW+fjfk/i9APKKBLJ94CEsbEGye/7zUOTC0GjORvn3TzEx7oW7ja5hngJQeCxPZILpfEUlV5/uvGPpaXIfmhH2BViQB2t1qXQRnWSAhKtBFPwICdlnCNANDeEwpYu0QrRY/JqSF9CjaDwROkWz8hcIYynEVXM6NFUE1+3GVEj/b85M4Onas3DrEFBlS3iYUi0Lt6xpOBMX/dOWvg+8vPPj+okHKabryogkEj4I4ItlcYtDEOnXnv2NdqjwAMdKGPuxzcR3Hcog9mXIYwgzsaviagsAutCKogakepTaR9E87ZM5BBxxYKOooLXYyRajwLGZiBbRCz03pt5W33JF+yDRTHnlCxq7BSyJJEPRgSOZmCHDhju5xtrSwVxmPIN8ejqbHeKduKnRsmrzu/AsGrf+n0ih0eUd5VTotfhvm1aXRrghPwiutuMFcW/d4UuHOB3gz74H0yBgOs1adlOL7VnFlOjh7R4k5W15lRI+51F5GZkIeJBw9tONJNenXxIpbJhd+6m6H7ONp1anRQFoICR71N0zmGtJxzozw2i6fVP0WHs/Ya52omhRK38yKWh+xY041tsY/zl/JNPrxiT13+jcTDvd0c9vZR1XX2j9f/vKGac2TshI2YnqY73B16dwsdZ7iUAj+o/T86eF2Iik1O23QFeG7/Tl1hrGoru+LFaGo/WB1PdnBoL3a2J99UbBSTQt5QnftYSf9wvRZjzNVasie2w7RCv/ndcQgyag+IPkNRMX4hFk0NmnuCWZ9E2A2lOxwFLZJYD+OTKstU6urSXIW1TazGFrD/aPRteMS0bHzDa5SXL7zzZ8spfv5r2x2gQANCWd3ieJHjdwpK74nHYz4Ul1Lvs4mW6bHAayZ9/vzMNwK1MTXV5b3oVXuc/PuSWPwhajONm58+BfTMtiMlqT/G5hVajMQCGwly6M73SnGIxGHRojm8jN+WRJG0A/1p0TRBnYTy0Y8591HrW/NixmNp4WQvdOOzBWpzWLtno5St6jwnwcsycAO2SmPFzsZcqyTNjB6wevX/bysDPyE/oUJHeUmve8zXUVws8iLbV0QpDai7JyTDOOjNN9MmOP9rJPPBMxPR/QfI+gwPZHQM0OqUtfsYAZJEuNl8koiSVMScybwxi+ySAakdU3ON+qYgFcb29RVY6D3KGUNRiPnG6p4uRZXUTyl6toURFeMazRZiMJbVGAE=",
     "thinking": "",
     "type": "thinking"
    },
@@ -147,19 +142,19 @@
     "caller": {
      "type": "direct"
     },
-    "id": "toolu_019HeAdJh22aY9DzTSnM8ed6",
+    "id": "toolu_01NXjMqmBHz44BKmgnwoGmJN",
     "input": {
-     "confidence": 0.7,
+     "confidence": 0.8,
      "evidence": [
-      "get_incident 1: kind FEED.LATE, detail 'nothing arrived after 2026-10-20 06:00 UTC; due 2026-10-21 06:00, deadline 2026-10-21 08:00', latest_files empty, open_quarantine_groups empty",
-      "get_feed_history healthcare.eligibility: files [] (no files recorded)",
-      "get_dag_run intake__healthcare__eligibility: runs [] (no intake runs, so no task failure)",
-      "list_quarantine_groups feed healthcare.eligibility: groups [] (nothing was quarantined)",
-      "query_metrics freshness_seconds: error, Prometheus not configured"
+      "get_incident(1): kind FEED.LATE, detail 'nothing arrived after 2026-10-20 06:00 UTC; due 2026-10-21 06:00, deadline 2026-10-21 08:00', open_quarantine_groups empty, latest_files empty",
+      "get_feed_history(healthcare.eligibility): files list empty",
+      "get_dag_run(intake__healthcare__eligibility): runs empty, so no intake run was triggered",
+      "get_contract: filename_pattern elig_*.csv on channel minio, so an arriving file would have been visible to intake",
+      "query_metrics(freshness_seconds) unavailable: Prometheus not configured on this server"
      ],
      "incident_id": 1,
      "root_cause": "late_delivery",
-     "summary": "FEED.LATE for healthcare.eligibility: the incident detail says nothing arrived after 2026-10-20 06:00 UTC for the 2026-10-21 06:00 window (deadline 08:00). The feed history returns no files at all, the intake DAG has no runs, and there are no quarantine groups, so this is a missing vendor delivery rather than rejected data or a platform fault. Freshness metrics were unavailable (Prometheus not configured), so the gap is unconfirmed beyond the incident detail."
+     "summary": "FEED.LATE for healthcare.eligibility: the incident detail says nothing arrived after 2026-10-20 06:00 UTC, with the file due 2026-10-21 06:00 and the deadline 08:00. The feed history returns no files at all, and the intake DAG intake__healthcare__eligibility has no runs. No open quarantine groups exist for the feed, so no vendor file reached the platform to be rejected. The evidence points to the vendor's file not arriving in its window."
     },
     "name": "report_diagnosis",
     "type": "tool_use"
@@ -168,7 +163,7 @@
     "caller": {
      "type": "direct"
     },
-    "id": "toolu_015zsHvSpyLMGiMonSMRWZmz",
+    "id": "toolu_01KyMokkbCNDYPaaLQkMVatu",
     "input": {
      "query": "late delivery"
     },
@@ -177,20 +172,20 @@
    }
   ],
   "model": "claude-haiku-5-5",
-  "request_sha256": "8499254ef2e6cbbd8436cb8430ac8e3a1f7e6d449bd06e6a72128e79cc1a9d3a",
+  "request_sha256": "5c42210d34b022c8918e9e6df3d404bff60dfdeacc227c261f9a06e59ebe1f0f",
   "stop_reason": "tool_use",
   "usage": {
    "cache_creation": {
     "ephemeral_1h_input_tokens": 0,
-    "ephemeral_5m_input_tokens": 331
+    "ephemeral_5m_input_tokens": 852
    },
-   "cache_creation_input_tokens": 331,
-   "cache_read_input_tokens": 5335,
+   "cache_creation_input_tokens": 852,
+   "cache_read_input_tokens": 5311,
    "inference_geo": "global",
    "input_tokens": 2,
-   "output_tokens": 742,
+   "output_tokens": 719,
    "output_tokens_details": {
-    "thinking_tokens": 149
+    "thinking_tokens": 135
    },
    "service_tier": "standard",
    "speed": "standard"
@@ -202,15 +197,15 @@
     "caller": {
      "type": "direct"
     },
-    "id": "toolu_01PSqJrKazQhzefSwbYZPauN",
+    "id": "toolu_01QT2CTRYN4E37AUt2C8NbKZ",
     "input": {
      "incident_id": 1,
      "runbook_id": "05-late-file",
      "steps": [
-      "Confirm nothing arrived for healthcare.eligibility: check the vendor's SFTP folder for the expected file and whether it sits under a wrong name or in another feed's folder.",
-      "If nothing arrived anywhere, contact the vendor about the missing 2026-10-21 eligibility file and ask for it to be resent.",
-      "If the file sits under the wrong name or in another folder, ask the vendor to rename or resend it, since the sync only takes matching names.",
-      "No platform action is needed otherwise: the incident closes itself at the next feed_sla run after an arrival."
+      "Confirm nothing arrived for healthcare.eligibility: check the vendor's SFTP/minio folder for any elig_*.csv file, including under a wrong name or in another feed's folder.",
+      "If nothing arrived anywhere, contact the vendor about the missing file due 2026-10-21 06:00 UTC (deadline 08:00). No platform action is needed; the incident closes itself when a file arrives.",
+      "If a file sits under the wrong name or in another feed's folder, ask the vendor to rename or resend it, since the sync only takes matching names.",
+      "If a file arrived but was quarantined, treat it as a quarantine case and follow that reason code's runbook instead."
      ]
     },
     "name": "propose_runbook_steps",
@@ -218,18 +213,18 @@
    }
   ],
   "model": "claude-haiku-5-5",
-  "request_sha256": "8791e7c0bf106552fd639108fdc53b6256df19d03e45a7c85840a2a17c50c9fb",
+  "request_sha256": "a6c5ecff1e8449d8a1405b6dca131b492b70689d1456bf4cf9cb358ba2a52c36",
   "stop_reason": "tool_use",
   "usage": {
    "cache_creation": {
     "ephemeral_1h_input_tokens": 0,
-    "ephemeral_5m_input_tokens": 1562
+    "ephemeral_5m_input_tokens": 1540
    },
-   "cache_creation_input_tokens": 1562,
-   "cache_read_input_tokens": 5666,
+   "cache_creation_input_tokens": 1540,
+   "cache_read_input_tokens": 6163,
    "inference_geo": "global",
    "input_tokens": 2,
-   "output_tokens": 294,
+   "output_tokens": 329,
    "output_tokens_details": {
     "thinking_tokens": 0
    },
@@ -240,23 +235,23 @@
  {
   "content": [
    {
-    "text": "I diagnosed incident 1 as a late delivery, with 0.7 confidence, and recorded it.\n\n- **Incident:** `FEED.LATE` on `healthcare.eligibility`. Nothing arrived after 2026-10-20 06:00 UTC for the 2026-10-21 06:00 window, whose deadline was 08:00.\n- **Evidence:** The feed history has no files at all. The intake DAG `intake__healthcare__eligibility` has no runs, so nothing failed. There are no quarantine groups, so no data was rejected.\n- **Gap:** Freshness metrics could not be checked because Prometheus is not configured on this server. The late status rests on the incident detail and the empty history.\n- **Runbook:** I matched runbook `05-late-file` and proposed four steps for a person. Check the vendor's SFTP folder for a misnamed or misplaced file. If nothing arrived, contact the vendor and ask for a resend. If the file was misnamed, ask the vendor to rename it. The incident closes by itself once a file arrives.\n\nThe incident's last file was about five weeks before it was opened (2026-10-20 against 2026-11-26), which is worth checking with the vendor.",
+    "text": "I diagnosed incident 1 as `late_delivery` with 0.8 confidence, and recorded it along with the matching runbook steps.\n\n- **What happened:** `healthcare.eligibility` raised a `FEED.LATE` incident. The detail says nothing arrived after 2026-10-20 06:00 UTC, the file was due 2026-10-21 06:00, and the deadline was 08:00.\n- **Evidence:** The feed history has no files at all. The intake DAG `intake__healthcare__eligibility` has no runs. There are no open quarantine groups for the feed, so no vendor file reached the platform to be rejected. The contract's filename pattern (`elig_*.csv` on minio) means an arriving file would have been picked up.\n- **Gaps:** Prometheus is not configured on this server, so the freshness metric could not be checked. The feed history is empty for the whole period, which I could not explain from these tools. The 0.8 confidence reflects that.\n- **Runbook:** `05-late-file` applies. I proposed four steps for a person: check the vendor's folders for a misnamed or misplaced file, contact the vendor about the missing file if nothing arrived, ask for a rename or resend if it sits under the wrong name, and follow the quarantine runbook if a file arrived but was quarantined. Nothing was run. The incident closes by itself once a file arrives.",
     "type": "text"
    }
   ],
   "model": "claude-haiku-5-5",
-  "request_sha256": "8d7eda865593662b0f7301f0d6bd542249eac733648ab8514a8b1be93a9ee5d9",
+  "request_sha256": "cbc4f49153ccab45595817adcfc6925b75bd90a9cb07cdcff209980833beec2d",
   "stop_reason": "end_turn",
   "usage": {
    "cache_creation": {
     "ephemeral_1h_input_tokens": 0,
-    "ephemeral_5m_input_tokens": 361
+    "ephemeral_5m_input_tokens": 396
    },
-   "cache_creation_input_tokens": 361,
-   "cache_read_input_tokens": 7228,
+   "cache_creation_input_tokens": 396,
+   "cache_read_input_tokens": 7703,
    "inference_geo": "global",
    "input_tokens": 2,
-   "output_tokens": 399,
+   "output_tokens": 456,
    "output_tokens_details": {
     "thinking_tokens": 0
    },

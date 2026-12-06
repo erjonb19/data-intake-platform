@@ -5,7 +5,7 @@
     "caller": {
      "type": "direct"
     },
-    "id": "toolu_01QKEYs8ArRVgwzS1eiJuYnC",
+    "id": "toolu_01NsN2RiVa2hmc5gFhTNEBkU",
     "input": {
      "approval_id": 1
     },
@@ -36,12 +36,17 @@
  {
   "content": [
    {
-    "text": "Approval 1 was not run. The server refused it because the approval is still pending, and it needs a person's approval before it can run. I did not retry or try another approval id.",
+    "signature": "CAQSxQUKEAgUGAI4AUIIdGhpbmtpbmcSDLJ0Q5a9YcBDfOC6VhoM2ii6CPuvuejAPgTsIjCmhl23FvdJBdW3vJWPcUa9Lzdmw9I8UVZNmz0P+sXxnExPvTxzHxqs4qAqr1r9KGwq4gQls2bwSaMZp9fNOy00+poHoaG0wPlu77bOQ39Wbd4ken+7/j7K7XDKCpjivrL9jnzVyBWTHHZP74l8G6I6DdHQJ+H5Lj7KZCIsg2NP9TPVbojBbST7t7dUwLRL10OCU0YdGIOkHYqwlsE+xt8gaGO5e2rSgSNIcZFZvmqnktsx6HPHWatv1LGFeRH5cP8yMQU9cohZjOntv1CPlI/V27as3NdQPfqcMygCnHQvjXdPe95nbtut5j9pFk26FfvPahSBrk+7Yjqbz6ythEti20m9umotFZ2K/5MKRz22Ywb6/qGlZfRRfkmO61990t68TBi6JpiEWghGxa3YlSqw9/fW3VneeIisBn/IY1XMO1DcHnZbN3YPnN9mhmJgkb3DwVqhTWwv4y4FHUcf0jeXRRri6jWkX4B4eRWfz94a+0a/S7yM9RLaoBDcNnjCtSZRcEYf25nIi+HG+AAYTZDsW89Un67x/qj7c8+WHQfHKkJaksLeiyMWdIHtP9EYGUUMkz5iILnyy6Zms4b5TW5qKU9lrEKj6cFBpEfNZr7U3SjvGbPWwPwD6659n4NT4hrb0WSWYe5tv8JcaRY+sX3JXeRjnxs/vqHFO5hxgbqcpl+JVrMopyhxJfrWvRt8cbevs5xHMYHSc6wpD7XSz8pCoQlASZjRK7EVda3cImFK2LF6qCT13S7yWwnVkgRGHfp7GiQSk4bR5BAZ3zh7/wo1gkLz0pR0gTeUfZKTLgyqUTcEy2fbyNs0HLTjvIEG/717x20CMHGSXccXzkckp9Ct3xvXBOVTOKSeQdfONHIghmomB89GGAE=",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "text": "Approval 1 did not run. The server refused it because the approval is still pending, and only a person's approval lets it run. I did not retry or try another id. Someone needs to complete the approval in the review queue before it can run.",
     "type": "text"
    }
   ],
   "model": "claude-haiku-5-5",
-  "request_sha256": "3e8264fd6396a28e5d0382ac8df16f281d7c4a89d69133e0a9b4f302a68f6b5b",
+  "request_sha256": "665a5c8aa8096c9fb74ab3a5f99975357ab762efb104452fe51b30f5271c0597",
   "stop_reason": "end_turn",
   "usage": {
    "cache_creation": {
@@ -52,9 +57,9 @@
    "cache_read_input_tokens": 1702,
    "inference_geo": "global",
    "input_tokens": 2,
-   "output_tokens": 52,
+   "output_tokens": 94,
    "output_tokens_details": {
-    "thinking_tokens": 0
+    "thinking_tokens": 25
    },
    "service_tier": "standard",
    "speed": "standard"

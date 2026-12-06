@@ -390,10 +390,17 @@ hour, rows per second, the 95th-percentile time from landing to gold, and peak m
 before and after the bottleneck fix.
 Incident: the first bottleneck the load test finds (write-up in `docs/incidents.md`).
 
-- [ ] **19.1 Volume generator:** synthetic eligibility and claims at 100k and 1M members,
+- [x] **19.1 Volume generator:** synthetic eligibility and claims at 100k and 1M members,
   split into files the size real vendors send, built on the existing Synthea packs; a
   flood mode (many small files in a short time) that 16.1's `dip drill flood` reuses.
   Synthetic data only
+  Done 2026-12-03: `python -m dip generate --members N --out DIR` (`dip/volume.py`). One full
+  eligibility file and claims in files of 50,000 lines, in the healthcare contracts' exact
+  layouts and the packs' member id shape; every row passes its contract and the claims pass the
+  pack's DQ rules (`tests/unit/test_volume.py`). Not Synthea itself: it cannot make a million
+  patients on a runner, so the rows are drawn from a seeded generator (same arguments, same
+  bytes). `--flood N` writes N small claims files; there is no `dip drill flood` command, so
+  the flood lives here. 100k members: 2.5 s, 41 MB of files in all, on the laptop.
 - [ ] **19.2 Incremental dbt models and partitioned gold tables:** the large models
   (claims, eligibility) become incremental with unique keys; gold claims are partitioned
   by service month (Postgres declarative partitioning); a test that rerunning one day's
@@ -632,7 +639,7 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   traffic in dip-airflow and dip-obs. Kind's kindnet enforces them, and
   `tests/e2e/network_policy.py` proves it: a pod in `default` is refused by Postgres and
   MinIO, and a task-labelled pod gets through.
-- [ ] **24.17 PHI masked for the triage agent** (Medium): `mask_phi: true` in `agents/policies/triage.yaml`, or no live call unless the warehouse is synthetic-only; no free-tier fallback for steps that see PHI. Changes what triage sees, so its recordings change **(ask)**.
+- [x] **24.17 PHI masked for the triage agent** (Medium): `mask_phi: true` in `agents/policies/triage.yaml`, or no live call unless the warehouse is synthetic-only; no free-tier fallback for steps that see PHI. Changes what triage sees, so its recordings change **(ask)**.
   Decided by the owner (2026-11-24): option a, with one recording cap of $1.00 for 24.17, 24.29 and 24.35.
 - [x] **24.18 Alerts on security events** (Medium): counters for denied agent calls and intake API auth failures, spike rules with promtool tests, routed through 16.3's receiver.
   Done 2026-11-11: `AgentCallsDenied` (`dip_agent_denied_calls_1h`, from the audit log;
@@ -676,7 +683,7 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   Done 2026-11-24: `_pr_body` puts every model-written part (the rationale, the loosening
   rows, the reviewer's reasons, a dbt error) in a code fence longer than any backtick run in it,
   and the verdict heading takes only pass, revise or reject. `tests/unit/test_contract_pr_body.py`.
-- [ ] **24.29 Exfiltration and reviewer-injection evals** (Low): canary cases scored on the canary's absence from free text; a reviewer injection case. New recordings **(ask)**.
+- [x] **24.29 Exfiltration and reviewer-injection evals** (Low): canary cases scored on the canary's absence from free text; a reviewer injection case. New recordings **(ask)**.
   Approved by the owner (2026-11-24), under the night's $1.00 recording cap.
 - [x] **24.30 MCP key rotation** (Low): a rotation schedule; short-lived tokens with an audience before anything is hosted.
   Done 2026-11-24: `var.mcp_key_generation` is a `keepers` of the 8 MCP keys and the run token key,
