@@ -17,8 +17,9 @@ Three checks keep a package and the contract equal:
 
 1. The dbt models behind the export (`dbt/models/gold_shareable/`) have an enforced dbt
    model contract: a model whose columns or types change fails its own build.
-   `tests/unit/test_gold_export.py` fails CI when those declared columns and the export
-   contract disagree.
+   `tests/unit/test_gold_export.py` fails CI when those declared columns (names, types,
+   not-null) and the export contract disagree, and it holds a frozen copy of v1's tables,
+   columns, types, keys and nullability, so v1 cannot be edited in place.
 2. `python -m dip extract build --package healthcare-gold` refuses to write a package
    whose live columns differ from the contract, whose version does not match it, or in
    which any field equals a raw identifier from gold (a member id, a name, a patient_ref,
@@ -31,7 +32,7 @@ Three checks keep a package and the contract equal:
 
 - **Contract version N** (`v1.yaml`, `"dip_contract": {"name": "healthcare_gold", "version": 1}`
   in `datapackage.json`). Adding, removing or renaming a table or column, or changing a
-  type or key, is a new contract file (`v2.yaml`); `v1.yaml` is never changed except for
+  type, key or nullability, is a new contract file (`v2.yaml`); `v1.yaml` is never changed except for
   wording. Readers check `dip_contract.version` and refuse a version they were not built
   for.
 - **Package version N.MINOR.PATCH**, with N the contract version (the builder refuses
@@ -70,7 +71,7 @@ tagged `file_feed`, so the FHIR DAG does not build them, and not with a feed's t
 feed's DAG does not either: the export is built on demand.
 
 CSV dialect: UTF-8, comma, `"` quotes, a header row, LF line ends, rows ordered by primary
-key; an empty field is NULL (only `coverage_end` can be). Values are formatted by Postgres:
+key; an empty field would be NULL, and no v1 column is nullable. Values are formatted by Postgres:
 dates `YYYY-MM-DD`, booleans `true`/`false`, amounts with two decimals.
 
 ## Reading it with DuckDB
@@ -88,8 +89,6 @@ CREATE VIEW member_eligibility AS SELECT * FROM read_csv(
         'year_of_birth': 'INTEGER',
         'sex': 'VARCHAR',
         'plan_code': 'VARCHAR',
-        'coverage_start': 'DATE',
-        'coverage_end': 'DATE',
         'in_latest_file': 'BOOLEAN'
     }
 );
@@ -133,8 +132,6 @@ them. Primary key `member_id`.
 | `year_of_birth` | INTEGER | Year of birth, from the shifted birth date; members 90 or older on 2026-01-01 are given 1936, so 1936 means born in 1936 or earlier |
 | `sex` | VARCHAR | F, M or U |
 | `plan_code` | VARCHAR | HMO, PPO, EPO or HDHP |
-| `coverage_start` | DATE | First day of coverage, shifted |
-| `coverage_end` | DATE | Last day of coverage, shifted; NULL while coverage is open |
 | `in_latest_file` | BOOLEAN | true for a current member (the newest file lists them); false for one dropped or whose row in it was quarantined |
 
 ### claim_line
@@ -168,22 +165,49 @@ platform's de-identification key, in its own schema, `gold_shareable` (readable 
 
 - **Keyed pseudonyms.** Every id is HMAC-SHA256 of the source id under the key, cut to a
   60-bit integer (the `deid_id` macro). Member ids use their own HMAC domain (`member`), not
-  the OMOP tier's (`person`): a member id cannot be joined to an OMOP person id, and
-  linking the two tiers would be a new decision and a new contract version. The restricted
-  map, `deid.member_map`, is granted to nobody.
+  the OMOP tier's (`person`): a member id is not equal to, and cannot be computed from, an
+  OMOP person id, and there is no shared key column. That does not make the tiers
+  unlinkable (see the residual risks below). The restricted map, `deid.member_map`, is
+  granted to nobody.
 - **One date shift per member**, 1 to 180 days either way and never 0, from the same key
-  (its own domain, `member_shift`). Coverage and service dates all move by it, so intervals
-  within a member's record (days covered, days between claims) are exact; calendar dates
-  and seasons are not real.
+  (its own domain, `member_shift`). Service dates, the only dates exported, all move by it,
+  so the days between a member's services are exact, and each calendar date is off by a
+  shift the reader does not know (but at most 180 days).
 - **Year of birth only**, from the shifted birth date, with everyone 90 or older on the
   reference date (2026-01-01) given 1936.
-- **Dropped**: names, birth date, the payer member id, `patient_ref` (the link to the
-  clinical record), source claim and claim line ids, and the file metadata gold keeps
-  (`file_date`, `received_at`, `source_file_sha256`): file dates are real, unshifted dates,
-  and file hashes would link rows back to raw files.
+- **No coverage dates.** gold has `coverage_start` and `coverage_end`, but the payer feeds'
+  generators (`packs/healthcare/generators/eligibility.py`, `dip/volume.py`) start coverage
+  at the later of the birth date and 2020-01-01, and end it at death. Shifted, a coverage
+  start of a member born before 2020 is 2020-01-01 plus the member's shift, which gives the
+  shift away and with it every real service date; for a member born later it is the
+  shifted birth date to the day; and the coverage end, or the coverage length, gives the
+  death date. So neither is exported, in any form. `in_latest_file` (is the member current)
+  is kept.
+- **Dropped**: names, birth date, coverage dates, the payer member id, `patient_ref` (the
+  link to the clinical record), source claim and claim line ids, and the file metadata
+  gold keeps (`file_date`, `received_at`, `source_file_sha256`): file dates are real,
+  unshifted dates, and file hashes would link rows back to raw files.
 - **Kept as they are**: sex, plan, place of service, procedure codes, amounts and payer.
   They are not identifiers on their own; small groups still need the reader's
   suppression (the governed agent's PHI guard suppresses small cells).
+
+A dbt test tagged with the export (`dbt/tests/gold_export_deid_bounds.sql`) fails the build
+if any year of birth is before 1936 or any member's shift is 0 or beyond 180 days.
+
+### Residual risks (the reader's to manage)
+
+- **Linking to the OMOP tier by content.** The claims are derived from the same Synthea
+  encounters as the OMOP tier. A reader holding both `gold_shareable` (or this package) and
+  `omop_shareable` could match a member to an OMOP person by the pattern of gaps between
+  their service dates, and by the codes on those dates, even though the ids and shifts are
+  unrelated. Do not give one reader both, or treat the pair as linkable.
+- **Small cells.** Rare codes, places of service, plans or payers can single a member out.
+  The export does not suppress small groups; the reader must (the governed agent's PHI
+  guard suppresses counts under 11).
+- **The top-coded year with later service dates.** 1936 means "born in 1936 or earlier",
+  so a 1936 member with a service date in 2026 or later was 90 or older at that service:
+  the top-coded group is still recognisable as the oldest. Treat 1936 as "90 or older",
+  never compute a finer age for it, and keep it under the same small-cell rule.
 
 This shows the method on synthetic data. It is not a certified HIPAA Safe Harbor or Expert
 Determination process.
@@ -199,9 +223,9 @@ eligibility and claims through the deployed intake:
    build reproduces the first;
 3. the package against the contract and its manifest (`gold_export.check_package`);
 4. the package against gold (`gold_export.check_against_gold`): every gold member and claim
-   line is there under its pseudonym, with the year of birth and shifted dates recomputed
-   independently from gold and the restricted map; no field equals a name, member id,
-   patient_ref or source claim id from gold; no birth date appears outside the shifted
-   date columns (which hold gold's dates plus the shift, checked above).
+   line is there under its pseudonym, with the year of birth and shifted service dates
+   recomputed independently from gold and the restricted map; no field equals a name, member
+   id, patient_ref or source claim id from gold; no birth date appears outside the shifted
+   service dates (which hold gold's dates plus the shift, checked above).
 
 `tests/integration/test_gold_export.py` does the same on Postgres in CI's test job.

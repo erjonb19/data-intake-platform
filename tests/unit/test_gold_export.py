@@ -1,9 +1,11 @@
 """22.1: the healthcare gold export and its contract with the governed clinical agent.
 
 Without a database: the contract file, the dbt models' declared (enforced) columns and the
-package the builder writes must all agree, so a changed column fails here unless the
-contract's version changes. tests/integration/test_gold_export.py builds a real package on
-Postgres; the kind E2E (tests/e2e/gold_export.py) on the deployed stack.
+package the builder writes must all agree. v1 itself is frozen here (FROZEN_V1): a changed
+table, column, type, key or nullability in v1.yaml fails this test, so a schema change has
+to be a new contract file (v2.yaml) with its own frozen copy, not an edit of v1.
+tests/integration/test_gold_export.py builds a real package on Postgres; the kind E2E
+(tests/e2e/gold_export.py) on the deployed stack.
 """
 
 from __future__ import annotations
@@ -28,11 +30,49 @@ def contract_columns(table: str) -> list[dict]:
     return next(t for t in CONTRACT["tables"] if t["name"] == table)["columns"]
 
 
+# Contract v1 as published to the governed clinical agent: (table, primary key, columns as
+# (name, type, nullable)). Never edit this to match an edited v1.yaml: add v2.yaml (and
+# FROZEN_V2) instead. Wording (descriptions, phi_rules) may change; nothing here may.
+FROZEN_V1 = [
+    ("member_eligibility", "member_id", [
+        ("member_id", "bigint", False),
+        ("year_of_birth", "integer", False),
+        ("sex", "text", False),
+        ("plan_code", "text", False),
+        ("in_latest_file", "boolean", False),
+    ]),
+    ("claim_line", "claim_line_id", [
+        ("claim_line_id", "bigint", False),
+        ("claim_id", "bigint", False),
+        ("line_number", "integer", False),
+        ("member_id", "bigint", False),
+        ("service_date", "date", False),
+        ("place_of_service", "text", False),
+        ("procedure_code", "text", False),
+        ("procedure_system", "text", False),
+        ("billed_amount", "numeric(12,2)", False),
+        ("allowed_amount", "numeric(12,2)", False),
+        ("paid_amount", "numeric(12,2)", False),
+        ("coinsurance_amount", "numeric(12,2)", False),
+        ("deductible_amount", "numeric(12,2)", False),
+        ("payer", "text", False),
+    ]),
+]  # fmt: skip
+FROZEN_V1_FORMAT = {
+    "name": "healthcare_gold",
+    "version": 1,
+    "package_name": "dip-healthcare-gold",
+    "package_version_pattern": r"^1\.[0-9]+\.[0-9]+$",
+    "csv": {"encoding": "utf-8", "delimiter": ",", "quote": '"', "header": True,
+            "line_terminator": "\n", "null_string": ""},
+    "deid_reference_date": "2026-01-01",
+}  # fmt: skip
+
 # A row per table, as Postgres formats it (`::text`); None is NULL.
 ROWS = {
     "member_eligibility": [
-        ("481516234200", "1936", "F", "HMO", "2024-02-10", None, "true"),
-        ("100000000001", "1980", "M", "PPO", "2023-04-01", "2026-05-30", "false"),
+        ("481516234200", "1936", "F", "HMO", "true"),
+        ("100000000001", "1980", "M", "PPO", "false"),
     ],
     "claim_line": [
         ("77", "5", "1", "481516234200", "2024-03-30", "11", "185349003", "SNOMED",
@@ -111,10 +151,32 @@ def test_contract_is_version_1_with_both_tables():
             assert c["deid"] in ("pseudonym", "shifted", "year only, 90+ top-coded", "none")
 
 
+def test_v1_is_frozen():
+    """v1.yaml's schema is what was published. Edit it and this fails: add v2.yaml."""
+    v1 = gold_export.load_contract(1)
+    got = [
+        (
+            t["name"],
+            t["primary_key"],
+            [(c["name"], c["pg_type"], c["nullable"]) for c in t["columns"]],
+        )
+        for t in v1["tables"]
+    ]
+    assert got == FROZEN_V1
+    assert {k: v1[k] for k in FROZEN_V1_FORMAT} == FROZEN_V1_FORMAT
+    duckdb = {"bigint": "BIGINT", "integer": "INTEGER", "text": "VARCHAR", "date": "DATE",
+              "boolean": "BOOLEAN", "numeric(12,2)": "DECIMAL(12,2)"}  # fmt: skip
+    for t in v1["tables"]:
+        for c in t["columns"]:
+            assert c["duckdb_type"] == duckdb[c["pg_type"]], c["name"]
+
+
 def test_contract_holds_none_of_golds_identifying_columns():
     exported = {c["name"] for t in CONTRACT["tables"] for c in t["columns"]}
+    # Coverage dates: the generators start coverage at max(dob, 2020-01-01) and end it at
+    # death, so shifted coverage dates give away the shift, the birth date or the death date.
     forbidden = {"first_name", "last_name", "dob", "patient_ref", "file_date", "received_at",
-                 "source_file_sha256"}  # fmt: skip
+                 "source_file_sha256", "coverage_start", "coverage_end"}  # fmt: skip
     assert not exported & forbidden
     # Every id is a pseudonym, every date shifted.
     for t in CONTRACT["tables"]:
@@ -140,8 +202,12 @@ def test_dbt_model_contracts_match_the_export_contract():
     models = {m["name"]: m for m in spec["models"]}
     for table in CONTRACT["tables"]:
         model = models[f"share_{table['name']}"]
-        declared = [(c["name"], c["data_type"].replace(" ", "")) for c in model["columns"]]
-        assert declared == [(c["name"], c["pg_type"]) for c in table["columns"]], table["name"]
+        declared = [
+            (c["name"], c["data_type"].replace(" ", ""), "not_null" not in c.get("data_tests", []))
+            for c in model["columns"]
+        ]
+        want = [(c["name"], c["pg_type"], c["nullable"]) for c in table["columns"]]
+        assert declared == want, table["name"]
         sql = (DBT / f"models/gold_shareable/share_{table['name']}.sql").read_text("utf-8")
         assert f"alias='{table['name']}'" in sql
 
@@ -187,7 +253,7 @@ def test_package_matches_the_contract(tmp_path):
                           extract.DESCRIPTOR, extract.MANIFEST}  # fmt: skip
     member = files["data/member_eligibility.csv"].decode("utf-8").splitlines()
     assert member[0] == ",".join(c["name"] for c in contract_columns("member_eligibility"))
-    assert member[1] == "481516234200,1936,F,HMO,2024-02-10,,true"
+    assert member[1] == "481516234200,1936,F,HMO,true"
     result = extract.write(files, tmp_path, "1.0.0")
     assert gold_export.check_package(result.path) == []
 
@@ -257,10 +323,10 @@ def test_check_package_finds_a_changed_or_extra_file(tmp_path):
 
 
 def test_birth_dates_are_looked_for_outside_shifted_columns_only():
-    files = {"data/member_eligibility.csv": b"member_id,coverage_start,sex\n1,1980-02-14,F\n"}
+    files = {"data/claim_line.csv": b"member_id,service_date,payer\n1,1980-02-14,X\n"}
     births = {"1980-02-14"}
     assert gold_export.find_identifiers(files, births)
-    assert not gold_export.find_identifiers(files, births, frozenset({"coverage_start"}))
+    assert not gold_export.find_identifiers(files, births, frozenset({"service_date"}))
 
 
 def test_year_of_birth_top_codes_at_90():

@@ -300,17 +300,17 @@ def _year_of_birth(dob: date, shift: int, ref: date) -> int:
 def check_against_gold(conn: Any, root: Path, contract: dict[str, Any] | None = None) -> list[str]:
     """A written package against the warehouse it came from (the E2E's and the integration
     test's check; needs a login that reads gold and deid): every gold member and claim line
-    is in it, under its pseudonym, with year of birth, shifted dates and values recomputed
-    here independently; no member's row holds their names, birth date, member id or
-    patient_ref; and no field anywhere equals a raw identifier. Messages hold counts and
-    places, never values."""
+    is in it, under its pseudonym, with year of birth, shifted service dates and values
+    recomputed here independently; no member's row holds their names, member id or
+    patient_ref; no field anywhere equals a raw identifier; and no birth date appears
+    outside the shifted service dates. Messages hold counts and places, never values."""
     contract = contract or load_contract()
     ref = date.fromisoformat(contract["deid_reference_date"])
     problems = []
     members = extract._query(
         conn,
         "select g.member_id, g.first_name, g.last_name, g.dob, g.patient_ref, g.sex,"
-        " g.plan_code, g.coverage_start, g.coverage_end, g.in_latest_file,"
+        " g.plan_code, g.in_latest_file,"
         " m.pseudo_member_id, m.shift_days"
         " from gold.member_eligibility as g"
         " left join deid.member_map as m on m.member_id = g.member_id",
@@ -319,7 +319,7 @@ def check_against_gold(conn: Any, root: Path, contract: dict[str, Any] | None = 
     if len(exported) != len(members):
         problems.append(f"{len(exported)} members exported, gold has {len(members)}")
     missing = wrong = leaked = 0
-    for raw_id, first, last, dob, ref_id, sex, plan, start, end, latest, pseudo, shift in members:
+    for raw_id, first, last, dob, ref_id, sex, plan, latest, pseudo, shift in members:
         row = exported.get(str(pseudo)) if pseudo is not None else None
         if row is None:
             missing += 1
@@ -329,8 +329,6 @@ def check_against_gold(conn: Any, root: Path, contract: dict[str, Any] | None = 
             "year_of_birth": str(_year_of_birth(dob, shift, ref)),
             "sex": sex,
             "plan_code": plan,
-            "coverage_start": (start + timedelta(days=shift)).isoformat(),
-            "coverage_end": (end + timedelta(days=shift)).isoformat() if end else "",
             "in_latest_file": "true" if latest else "false",
         }
         wrong += row != want

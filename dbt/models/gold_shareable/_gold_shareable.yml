@@ -3,12 +3,13 @@ version: 2
 # Shareable healthcare gold (22.1): de-identified gold.member_eligibility and
 # gold.claim_line, the tables the healthcare gold export (`dip extract build --package
 # healthcare-gold`) writes for the governed clinical agent. Built from the restricted
-# deid.member_map: keyed pseudonyms (their own HMAC domain, not joinable to OMOP's), one
-# date shift per member, year of birth only with ages 90+ top-coded, no names, no source
-# identifiers, no file metadata.
+# deid.member_map: keyed pseudonyms (their own HMAC domain), one date shift per member,
+# year of birth only with ages 90+ top-coded, no names, no source identifiers, no file
+# metadata, no coverage dates (docs/exports.md says why).
 #
 # The columns below are a dbt model contract (enforced in dbt_project.yml): a model whose
-# output differs fails its build. They must match the export contract,
+# output differs fails its build. Names, types and not_null (every column the export
+# contract marks nullable: false) must match the export contract,
 # packs/healthcare/exports/healthcare_gold/v1.yaml (tests/unit/test_gold_export.py).
 # Built only on demand (tag healthcare.gold_export; tagged file_feed so the FHIR DAG skips
 # them), after both feeds have loaded: see docs/exports.md.
@@ -25,13 +26,10 @@ models:
         data_tests: [not_null]
       - name: sex
         data_type: text
+        data_tests: [not_null]
       - name: plan_code
         data_type: text
-      - name: coverage_start
-        data_type: date
         data_tests: [not_null]
-      - name: coverage_end
-        data_type: date
       - name: in_latest_file
         data_type: boolean
         data_tests: [not_null]
@@ -47,6 +45,7 @@ models:
         data_tests: [not_null]
       - name: line_number
         data_type: integer
+        data_tests: [not_null]
       - name: member_id
         data_type: bigint
         data_tests: [not_null]
@@ -55,19 +54,28 @@ models:
         data_tests: [not_null]
       - name: place_of_service
         data_type: text
+        data_tests: [not_null]
       - name: procedure_code
         data_type: text
+        data_tests: [not_null]
       - name: procedure_system
         data_type: text
+        data_tests: [not_null]
       - name: billed_amount
         data_type: numeric(12,2)
+        data_tests: [not_null]
       - name: allowed_amount
         data_type: numeric(12,2)
+        data_tests: [not_null]
       - name: paid_amount
         data_type: numeric(12,2)
+        data_tests: [not_null]
       - name: coinsurance_amount
         data_type: numeric(12,2)
+        data_tests: [not_null]
       - name: deductible_amount
         data_type: numeric(12,2)
+        data_tests: [not_null]
       - name: payer
         data_type: text
+        data_tests: [not_null]

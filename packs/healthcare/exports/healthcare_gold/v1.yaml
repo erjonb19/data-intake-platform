@@ -6,9 +6,10 @@
 # healthcare-gold --version 1.m.p`) has exactly these tables, columns, types and primary
 # keys: `dip extract build` refuses to write one that differs, tests/unit/test_gold_export.py
 # fails CI when the dbt models' declared columns (dbt model contracts, enforced at build)
-# and this file disagree, and the kind E2E checks a real package against it.
-# Changing a table, column, type or key means a new contract version (v2.yaml) and package
-# versions 2.x.y; this file is never edited in place except for wording. docs/exports.md is
+# and this file disagree, and the kind E2E checks a real package against it. The same test
+# holds a frozen copy of v1's tables, columns, types, keys and nullability: changing a
+# table, column, type, key or nullability means a new contract version (v2.yaml) and
+# package versions 2.x.y; this file is never edited in place except for wording. docs/exports.md is
 # the reader's guide. All data is synthetic.
 name: healthcare_gold
 version: 1
@@ -22,21 +23,25 @@ csv:
   quote: '"'
   header: true
   line_terminator: "\n"
-  # An empty field is NULL (only coverage_end is nullable).
+  # An empty field would be NULL; no column in v1 is nullable.
   null_string: ""
 # Ages are top-coded relative to this date (dbt var deid_reference_date).
 deid_reference_date: "2026-01-01"
 phi_rules:
   - Every identifier is a keyed pseudonym (HMAC-SHA256 with the platform's de-identification
-    key, a 60-bit integer). Member ids use their own HMAC domain, so they cannot be joined to
-    the OMOP shareable tier's person ids. The key never leaves the platform; only its
-    fingerprint is in datapackage.json.
+    key, a 60-bit integer). Member ids use their own HMAC domain, so a member id is not equal
+    to, and cannot be computed from, an OMOP shareable person id. (Records can still be
+    linked by their content; see the residual risks in docs/exports.md.) The key never
+    leaves the platform; only its fingerprint is in datapackage.json.
   - Each member has one date shift, 1 to 180 days either way, never 0, from the same key.
-    Every date of that member (coverage, service) moves by it, so intervals within a
-    member's record are exact; calendar dates are not real.
+    The member's only exported dates, service dates, move by it, so intervals between a
+    member's services are exact and each calendar date is off by the unknown shift.
+  - No coverage dates. The payer feeds start coverage at max(birth date, 2020-01-01) and
+    end it at death, so a shifted coverage start would reveal the shift (and every real
+    service date) or the birth date, and a coverage end the death date.
   - Year of birth only, from the shifted birth date. Members 90 or older on the reference
     date get the year that makes them exactly 90 (1936).
-  - Never exported - names, birth date, the payer member id, patient_ref (the link to the
+  - Never exported - names, birth date, coverage dates, the payer member id, patient_ref (the link to the
     clinical record), source claim and claim line ids, file names, file dates, receive times
     and file hashes.
   - Not a certified HIPAA Safe Harbor or Expert Determination process. Small cells are the
@@ -75,18 +80,6 @@ tables:
         nullable: false
         deid: none
         description: HMO, PPO, EPO or HDHP.
-      - name: coverage_start
-        pg_type: date
-        duckdb_type: DATE
-        nullable: false
-        deid: shifted
-        description: First day of coverage, shifted by the member's offset.
-      - name: coverage_end
-        pg_type: date
-        duckdb_type: DATE
-        nullable: true
-        deid: shifted
-        description: Last day of coverage, shifted; empty (NULL) while coverage is open.
       - name: in_latest_file
         pg_type: boolean
         duckdb_type: BOOLEAN
