@@ -197,7 +197,9 @@ def process_landing(
     """Process every file waiting in the landing bucket, in key order."""
     outcomes = []
     for key in store.list(BUCKET_LANDING):
-        if key.startswith("_onboard/"):  # new vendors' samples (Stage 10, dip/intake_jobs.py)
+        # Not a feed: new vendors' samples (Stage 10, `_onboard/`) and webhook records (16.2,
+        # `_webhooks/`), which no feed DAG takes.
+        if key.startswith("_"):
             continue
         feed = feed_of(key)
         if feed not in contracts:
