@@ -2,8 +2,8 @@
 
 Through port-forwards (scripts/e2e.sh): Prometheus scrapes all three targets, has the
 warehouse metrics for the feeds the E2E just ran and Airflow's StatsD metrics, and has
-loaded the alert rules; Grafana is up, refuses an anonymous API call, and has both
-provisioned dashboards on its Prometheus data source.
+loaded the alert rules; Grafana is up, refuses an anonymous API call, and has the
+provisioned dashboards on its Prometheus data source; (16.4) the SLOs' series exist.
 
 Env: PROMETHEUS_URL, GRAFANA_URL, GRAFANA_PASSWORD.
 """
@@ -67,9 +67,18 @@ def main() -> int:
         wait_for("Grafana is up", lambda: get(f"{GRAFANA}/api/health")[0] == 200),
         wait_for("Grafana refuses an anonymous API call", lambda: get(
             f"{GRAFANA}/api/search")[0] == 401, 10),
-        wait_for("Grafana has the three dashboards", lambda: {
+        wait_for("Grafana has the four dashboards", lambda: {
             d["uid"] for d in get(f"{GRAFANA}/api/search?type=dash-db", AUTH)[1]
-        } >= {"dip-feeds", "dip-dag-runs", "dip-agents"}),
+        } >= {"dip-feeds", "dip-dag-runs", "dip-agents", "dip-slos"}),
+        # 16.4: the SLOs' sources. The intake API's request counter is scraped (the E2E
+        # posted files to it) and its error ratio recorded; the warehouse SLO queries run.
+        wait_for("the SLO series", lambda: bool(
+            query("dip_intake_api_requests_total")
+            and query("dip:slo_api_error_ratio")
+            and {r["metric"]["query"]
+                 for r in query('dip_metrics_query_ok{query=~"dip_slo.*"} == 1')}
+            >= {"dip_slo_gold_files", "dip_slo_gold_files_in_target", "dip_slo_rows",
+                "dip_slo_rows_quarantined"})),
         # Stage 11 (S11.4): the agents' series exist (the queries ran as dip_metrics; CI has
         # no model key, so the chain and job statuses carry them).
         wait_for("the agents' metrics", lambda: {

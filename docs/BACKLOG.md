@@ -324,13 +324,21 @@ Incident: the flood (runbook `15-flood.md`).
   Not now (owner, 2026-12-03): Alertmanager is a new service, under the 12 GB
   memory rule and the owner's OK. The alerts fire today and show on Prometheus's `/alerts`
   page; only their delivery waits.
-- [ ] **16.4 SLOs and error budgets.** Two or three service level objectives in
+- [x] **16.4 SLOs and error budgets.** Two or three service level objectives in
   `docs/slos.md`, with targets set from Stage 19's measured numbers, not guessed: the time
   from a file landing to its rows in gold (95th percentile), the intake API's availability,
   and each feed's quarantine rate. Prometheus recording rules, burn-rate alerts (fast and
   slow windows) tested with `promtool`, and an error-budget panel in Grafana.
   Decided (owner, 2026-12-03): provisional targets from the E2E on a GitHub runner, each
   labeled so in `docs/slos.md`, until Stage 19 measures at scale.
+  Done 2026-12-06: three SLOs in `docs/slos.md`, each labeled provisional with its source and
+  arithmetic: landing to gold, 95% of files in gold within 180 s (E2E p95 80.4 s x 2, rounded
+  up); quarantine, 99% of rows not quarantined (scale run: 0%, plus 1 point); intake API, 99.5%
+  not 5xx (a stated choice: too few requests to measure). Each file's landing time (the landing
+  object's `LastModified`) and gold time (after its feed's dbt build) are new columns on
+  `ops.intake_file` (migration 0007); `dip-metrics` counts each window in SQL; the API counts
+  requests by status class. Multiwindow burn-rate alerts (page 14.4x 1h/5m and 6x 6h/30m,
+  ticket 1x 3d/6h) with promtool tests, and an "SLOs and error budgets" Grafana dashboard.
 
 ## Stage 17: Chaos and on-call simulation
 

@@ -105,13 +105,23 @@ def build(feed: str, format_type: str):
         # of feeds queues there instead of running every build against Postgres at once.
         @task(pool="dip_dbt")
         def transform(intake_summary: dict) -> None:
+            from datetime import UTC, datetime
+
             from dip.dbt_runner import connection_dsn, run_dbt
+            from dip.warehouse import mark_gold
 
             print(f"intake summary: {intake_summary}")
-            dsn = connection_dsn(
-                PostgresHook(postgres_conn_id="warehouse").get_connection("warehouse")
-            )
-            run_dbt(dsn, "build", "--select", f"tag:{feed}")
+            hook = PostgresHook(postgres_conn_id="warehouse")
+            dsn = connection_dsn(hook.get_connection("warehouse"))
+            started = datetime.now(UTC)
+            run_dbt(dsn, "build", "--select", f"tag:{feed}")  # raises if the build fails
+            # 16.4: the files recorded before the build have their rows in gold now
+            # (ops.intake_file.gold_at; the landing-to-gold SLO, docs/slos.md).
+            conn = hook.get_conn()
+            try:
+                print(f"{mark_gold(conn, feed, started)} file(s) reached gold")
+            finally:
+                conn.close()
 
         transform(intake())
 

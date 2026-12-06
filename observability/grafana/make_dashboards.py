@@ -1,8 +1,9 @@
 """Writes the Grafana dashboards (python observability/grafana/make_dashboards.py).
 
-Three dashboards over Prometheus: feeds (files, quarantine and rejection rates, freshness,
-open quarantine, DQ results, late incidents), DAG runs (Airflow's StatsD metrics) and
-agents (Stage 11, S11.4: runs, failures, fallback, decisions, spend, latency). The JSON is
+Four dashboards over Prometheus: feeds (files, quarantine and rejection rates, freshness,
+open quarantine, DQ results, late incidents), DAG runs (Airflow's StatsD metrics),
+agents (Stage 11, S11.4: runs, failures, fallback, decisions, spend, latency) and SLOs
+(16.4: error budgets and burn rates). The JSON is
 generated so the panels stay consistent; edit this file, not the JSON.
 """
 
@@ -140,8 +141,39 @@ def agents():
     ], AGENTS_DESC)  # fmt: skip
 
 
+def slos():
+    """16.4: the error budgets (docs/slos.md). Budget left = 1 - the 30-day burn rate: 100%
+    untouched, 0 spent, below 0 overspent. The intake API's budget is shown over one day,
+    the most Prometheus keeps."""
+    return dashboard("dip-slos", "SLOs and error budgets", [
+        panel(1, "Error budget left (30 d)", "bargauge",
+              ['1 - dip:slo_gold_burn_rate{window="30d"}',
+               '1 - dip:slo_quarantine_burn_rate{window="30d"}',
+               '1 - dip:slo_api_burn_rate{window="1d"}'], 0, 0, w=24, unit="percentunit",
+              legend=["{{feed}} landing to gold", "{{feed}} quarantine",
+                      "intake API availability (1 d)"],
+              desc="Provisional targets: landing to gold 95% within 180 s, quarantine 99% of"
+                   " rows not quarantined, intake API 99.5% not 5xx (docs/slos.md)."),
+        panel(2, "Landing to gold: burn rate", "timeseries",
+              ['dip:slo_gold_burn_rate{window=~"1h|6h|3d"}'], 0, 8,
+              legend=["{{feed}} {{window}}"],
+              desc="Pages at 14.4x (1h and 5m) or 6x (6h and 30m); a ticket at 1x (3d, 6h)."),
+        panel(3, "Landing to gold p95 (1 d)", "timeseries",
+              ["dip_landing_to_gold_p95_seconds_1d"], 12, 8, unit="s", legend=["{{feed}}"],
+              desc="Files that reached gold in the last day. Target: 180 s."),
+        panel(4, "Quarantine: burn rate", "timeseries",
+              ['dip:slo_quarantine_burn_rate{window=~"1h|6h|3d"}'], 0, 16,
+              legend=["{{feed}} {{window}}"],
+              desc="Pages at 14.4x (1h and 5m) or 6x (6h and 30m); a ticket at 1x (3d, 6h)."),
+        panel(5, "Intake API: availability", "timeseries",
+              ['1 - dip:slo_api_error_ratio{window=~"1h|1d"}'], 12, 16, unit="percentunit",
+              legend=["{{window}}"],
+              desc="Requests not answered 5xx (not /healthz or /metrics). Target: 99.5%."),
+    ], "Error budgets and burn rates of the platform's SLOs (docs/slos.md).")  # fmt: skip
+
+
 if __name__ == "__main__":
     for name, d in (("feeds.json", feeds()), ("dag-runs.json", dag_runs()),
-                    ("agents.json", agents())):  # fmt: skip
+                    ("agents.json", agents()), ("slos.json", slos())):  # fmt: skip
         (HERE / name).write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8", newline="\n")
         print(f"wrote {name}")

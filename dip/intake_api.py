@@ -19,6 +19,9 @@
        DIP_API_MAX_BACKLOG files (50) of this feed are already waiting in landing
 
   GET /healthz   200 {"status": "ok"}
+  GET /metrics   counts only (no feed or client names): refused uploads by reason, (16.4)
+                 every other request by status class (the availability SLO, docs/slos.md),
+                 and the landing backlog
 
 Clients and their keys: DIP_API_CLIENTS is JSON, `{"<client>": {"sha256": "<hex sha256
 of the key>", "feeds": ["healthcare.*"]}}`. Only hashes are stored; the API compares in
@@ -77,6 +80,38 @@ def _client_for(clients: list[Client], authorization: str | None) -> Client | No
     return found
 
 
+class RequestCounter:
+    """16.4: ASGI middleware counting answered requests by status class (2xx, 3xx, 4xx, 5xx)
+    for the intake API's availability SLO: good = not 5xx. Outermost, so it also counts the
+    429s FailedAuthLimit answers itself. `/healthz` and `/metrics` are left out: the probes
+    and the scrapes (thousands a day) would drown the vendors' requests. A request that
+    raised before it was answered, or got no answer, counts as 5xx (Starlette answers 500)."""
+
+    EXEMPT = ("/healthz", "/metrics")
+
+    def __init__(self, app: Any, counts: dict[str, int]):
+        self.app = app
+        self.counts = counts
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope.get("path") in self.EXEMPT:
+            await self.app(scope, receive, send)
+            return
+        status = {"code": 0}
+
+        async def watching_send(message: dict) -> None:
+            if message["type"] == "http.response.start":
+                status["code"] = int(message["status"])
+            await send(message)
+
+        try:
+            await self.app(scope, receive, watching_send)
+        finally:
+            code = status["code"]
+            cls = f"{code // 100}xx" if 200 <= code < 600 else "5xx"
+            self.counts[cls] = self.counts.get(cls, 0) + 1
+
+
 def create_app(
     store: ObjectStore,
     contracts: dict[str, Contract],
@@ -95,6 +130,9 @@ def create_app(
     # In this process only: a restart starts them at zero, which increase() handles.
     refused = {"unauthorized": 0, "forbidden": 0, "rate_limited": 0, "busy": 0, "backlog": 0}
     app.add_middleware(FailedAuthLimit, limit=auth_fails_per_minute)
+    # 16.4: added last, so it is the outermost and sees FailedAuthLimit's own answers too.
+    requests = {"2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0}
+    app.add_middleware(RequestCounter, counts=requests)
     per_client = Window(rate_per_minute, 60.0)
     inflight = {"n": 0}
 
@@ -110,6 +148,12 @@ def create_app(
             "# TYPE dip_intake_api_refused_total counter",
         ]
         lines += [f'dip_intake_api_refused_total{{reason="{k}"}} {v}' for k, v in refused.items()]
+        lines += [
+            "# HELP dip_intake_api_requests_total Requests answered, by status class"
+            " (not /healthz or /metrics).",
+            "# TYPE dip_intake_api_requests_total counter",
+        ]
+        lines += [f'dip_intake_api_requests_total{{code="{k}"}} {v}' for k, v in requests.items()]
         # 16.1: files waiting in landing, all feeds together (no feed names here). Left out
         # when MinIO cannot be listed, so a gap is not read as an empty queue.
         try:

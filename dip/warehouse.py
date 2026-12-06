@@ -33,6 +33,7 @@ class IntakeRecord:
     received_at: datetime
     file_date: date | None = None  # the validated business date in the file name
     channel: str = "minio"  # how the file arrived: minio, sftp or api (Stage 2)
+    landed_at: datetime | None = None  # 16.4: the landing object's LastModified
 
 
 @dataclass(frozen=True)
@@ -115,8 +116,8 @@ class Warehouse:
                 _insert_quarantine(cur, quarantine)
                 cur.execute(
                     "insert into ops.intake_file (file_sha256, feed, contract_version, source_key,"
-                    " raw_key, status, accepted_count, rejected_count, skipped_count, received_at)"
-                    " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    " raw_key, status, accepted_count, rejected_count, skipped_count, received_at,"
+                    " landed_at) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         intake.file_sha256,
                         intake.feed,
@@ -128,6 +129,7 @@ class Warehouse:
                         intake.rejected_count,
                         intake.skipped_count,
                         intake.received_at,
+                        intake.landed_at,
                     ),
                 )
                 _insert_delivery(cur, intake)
@@ -170,6 +172,28 @@ class Warehouse:
         except Exception:
             self.conn.rollback()
             raise
+
+
+def mark_gold(conn: Any, feed: str, built_from: datetime) -> int:
+    """16.4: the feed's dbt build (bronze to gold) has just succeeded, so the rows of every
+    file of the feed recorded before it started are in gold: set gold_at on those files that
+    have none. One idempotent statement (a rerun sets nothing). A file quarantined whole never
+    reaches gold, and a file recorded before landed_at existed is left out (no landing time
+    to measure from). Returns how many files it marked. Commits."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "update ops.intake_file set gold_at = now() where feed = %s and gold_at is null"
+                " and landed_at is not null and status in ('loaded', 'loaded_with_rejections')"
+                " and received_at <= %s",
+                (feed, built_from),
+            )
+            marked = cur.rowcount
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return marked
 
 
 def _insert_delivery(cur: Any, intake: IntakeRecord) -> bool:

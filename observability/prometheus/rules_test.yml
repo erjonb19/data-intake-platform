@@ -315,3 +315,237 @@ tests:
             exp_annotations:
               summary: "45 files have waited in landing for 30 minutes"
               description: "The intake DAGs are not keeping up: check that sftp_sync and the feed DAGs run, and the dip_dbt pool's queue in Airflow."
+  # 16.4: landing to gold, fast burn. 9 of 10 files in the last hour missed 180 s (burn
+  # (1 - 1/10) / 0.05 = 18) and both of the last 5 minutes' did (20): the page fires, for
+  # the 1h/5m pair. 3 days: 3 of 100 missed (0.6), so no ticket.
+  - interval: 1m
+    input_series:
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="5m"}'
+        values: "2x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="5m"}'
+        values: "0x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="30m"}'
+        values: "5x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="30m"}'
+        values: "5x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="1h"}'
+        values: "10x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="1h"}'
+        values: "1x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="6h"}'
+        values: "40x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="6h"}'
+        values: "38x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="3d"}'
+        values: "100x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="3d"}'
+        values: "97x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LandingToGoldBudgetBurn
+        exp_alerts:
+          - exp_labels: {severity: critical, slo: landing_to_gold, feed: healthcare.claims, window: 1h}
+            exp_annotations:
+              summary: "healthcare.claims: landing to gold burns its budget 18.0x over 1h"
+              description: "Too many of the feed's files are not in gold within 180 s of landing. What to do: docs/slos.md, Landing to gold."
+  # Landing to gold, slow burn: 10 of 100 files missed in 3 days and 2 of 20 in 6 hours
+  # (burn 2 in both): the ticket fires. The last hour is clean, so no page.
+  - interval: 1m
+    input_series:
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="5m"}'
+        values: "1x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="5m"}'
+        values: "1x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="30m"}'
+        values: "2x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="30m"}'
+        values: "2x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="1h"}'
+        values: "4x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="1h"}'
+        values: "4x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="6h"}'
+        values: "20x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="6h"}'
+        values: "18x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="3d"}'
+        values: "100x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="3d"}'
+        values: "90x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LandingToGoldBudgetBurn
+        exp_alerts:
+          - exp_labels: {severity: warning, slo: landing_to_gold, feed: healthcare.claims, window: 3d}
+            exp_annotations:
+              summary: "healthcare.claims: landing to gold burns its budget 2.0x over 3d"
+              description: "Too many of the feed's files are not in gold within 180 s of landing. What to do: docs/slos.md, Landing to gold."
+  # Healthy, and a burn that has stopped: the last hour burned 18x, but the last 5 minutes
+  # are clean, so the page does not fire (the short window resets it); 6 hours (0.5) and 3
+  # days (0.2) are within budget. The quarantine and API SLOs are clean too.
+  - interval: 1m
+    input_series:
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="5m"}'
+        values: "2x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="5m"}'
+        values: "2x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="30m"}'
+        values: "5x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="30m"}'
+        values: "5x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="1h"}'
+        values: "10x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="1h"}'
+        values: "1x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="6h"}'
+        values: "40x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="6h"}'
+        values: "39x10"
+      - series: 'dip_slo_gold_files{feed="healthcare.claims",window="3d"}'
+        values: "100x10"
+      - series: 'dip_slo_gold_files_in_target{feed="healthcare.claims",window="3d"}'
+        values: "99x10"
+      - series: 'dip_slo_rows{feed="healthcare.claims",window="5m"}'
+        values: "100x10"
+      - series: 'dip_slo_rows_quarantined{feed="healthcare.claims",window="5m"}'
+        values: "0x10"
+      - series: 'dip_slo_rows{feed="healthcare.claims",window="1h"}'
+        values: "1000x10"
+      - series: 'dip_slo_rows_quarantined{feed="healthcare.claims",window="1h"}'
+        values: "0x10"
+      - series: 'dip_slo_rows{feed="healthcare.claims",window="3d"}'
+        values: "20000x10"
+      - series: 'dip_slo_rows_quarantined{feed="healthcare.claims",window="3d"}'
+        values: "100x10"
+      - series: 'dip_slo_rows{feed="healthcare.claims",window="6h"}'
+        values: "5000x10"
+      - series: 'dip_slo_rows_quarantined{feed="healthcare.claims",window="6h"}'
+        values: "10x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LandingToGoldBudgetBurn
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: QuarantineBudgetBurn
+        exp_alerts: []
+  # Quarantine, fast burn: 20% of the last hour's rows (burn 0.2 / 0.01 = 20) and half the
+  # last 5 minutes' (50): the page fires for 1h/5m. 6 hours: 4% (burn 4), under the 6x pair;
+  # 3 days: 0.5%, no ticket.
+  - interval: 1m
+    input_series:
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="5m"}'
+        values: "100x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="5m"}'
+        values: "50x10"
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="30m"}'
+        values: "500x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="30m"}'
+        values: "60x10"
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="1h"}'
+        values: "1000x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="1h"}'
+        values: "200x10"
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="6h"}'
+        values: "5000x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="6h"}'
+        values: "200x10"
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="3d"}'
+        values: "20000x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="3d"}'
+        values: "100x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: QuarantineBudgetBurn
+        exp_alerts:
+          - exp_labels: {severity: critical, slo: quarantine, feed: finance.vendor_invoice, window: 1h}
+            exp_annotations:
+              summary: "finance.vendor_invoice: quarantine burns its budget 20.0x over 1h"
+              description: "More than 1% of the feed's rows are being quarantined. What to do: docs/slos.md, Quarantine rate."
+  # Quarantine, slow burn: 3% of 3 days' rows (burn 3) and 2% of 6 hours' (2): the ticket
+  # fires. The last hour is clean, so no page.
+  - interval: 1m
+    input_series:
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="5m"}'
+        values: "10x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="5m"}'
+        values: "0x10"
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="30m"}'
+        values: "50x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="30m"}'
+        values: "0x10"
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="1h"}'
+        values: "100x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="1h"}'
+        values: "0x10"
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="6h"}'
+        values: "1000x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="6h"}'
+        values: "20x10"
+      - series: 'dip_slo_rows{feed="finance.vendor_invoice",window="3d"}'
+        values: "10000x10"
+      - series: 'dip_slo_rows_quarantined{feed="finance.vendor_invoice",window="3d"}'
+        values: "300x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: QuarantineBudgetBurn
+        exp_alerts:
+          - exp_labels: {severity: warning, slo: quarantine, feed: finance.vendor_invoice, window: 3d}
+            exp_annotations:
+              summary: "finance.vendor_invoice: quarantine burns its budget 3.0x over 3d"
+              description: "More than 1% of the feed's rows are being quarantined. What to do: docs/slos.md, Quarantine rate."
+  # Intake API, fast burn: 5 of every 18 requests a minute answered 5xx (28%, burn 55.6)
+  # since the start: both page pairs fire (1h/5m and 6h/30m), and the ticket (1d/2h) too.
+  # Refusals (4xx) are answers, not errors.
+  - interval: 1m
+    input_series:
+      - series: 'dip_intake_api_requests_total{code="2xx"}'
+        values: "0+10x150"
+      - series: 'dip_intake_api_requests_total{code="4xx"}'
+        values: "0+3x150"
+      - series: 'dip_intake_api_requests_total{code="5xx"}'
+        values: "0+5x150"
+    alert_rule_test:
+      - eval_time: 130m
+        alertname: IntakeApiBudgetBurn
+        exp_alerts:
+          - exp_labels: {severity: critical, slo: intake_api_availability, window: 1h}
+            exp_annotations:
+              summary: "The intake API burns its budget 55.6x over 1h"
+              description: "More than 0.5% of the intake API's requests are answered 5xx. What to do: docs/slos.md, Intake API availability."
+          - exp_labels: {severity: critical, slo: intake_api_availability, window: 6h}
+            exp_annotations:
+              summary: "The intake API burns its budget 55.6x over 6h"
+              description: "More than 0.5% of the intake API's requests are answered 5xx. What to do: docs/slos.md, Intake API availability."
+          - exp_labels: {severity: warning, slo: intake_api_availability, window: 1d}
+            exp_annotations:
+              summary: "The intake API burns its budget 55.6x over 1d"
+              description: "More than 0.5% of the intake API's requests are answered 5xx. What to do: docs/slos.md, Intake API availability."
+  # Intake API, slow burn: 2 of every 100 requests answered 5xx (burn 4): under both page
+  # pairs (14.4x, 6x), over the ticket's 3x for 1d and 2h.
+  - interval: 1m
+    input_series:
+      - series: 'dip_intake_api_requests_total{code="2xx"}'
+        values: "0+98x150"
+      - series: 'dip_intake_api_requests_total{code="5xx"}'
+        values: "0+2x150"
+    alert_rule_test:
+      - eval_time: 130m
+        alertname: IntakeApiBudgetBurn
+        exp_alerts:
+          - exp_labels: {severity: warning, slo: intake_api_availability, window: 1d}
+            exp_annotations:
+              summary: "The intake API burns its budget 4.0x over 1d"
+              description: "More than 0.5% of the intake API's requests are answered 5xx. What to do: docs/slos.md, Intake API availability."
+  # Intake API, healthy: many refusals (4xx), no 5xx. No alert.
+  - interval: 1m
+    input_series:
+      - series: 'dip_intake_api_requests_total{code="2xx"}'
+        values: "0+10x150"
+      - series: 'dip_intake_api_requests_total{code="4xx"}'
+        values: "0+50x150"
+      - series: 'dip_intake_api_requests_total{code="5xx"}'
+        values: "0x150"
+    alert_rule_test:
+      - eval_time: 130m
+        alertname: IntakeApiBudgetBurn
+        exp_alerts: []

@@ -162,6 +162,32 @@ def check_case(cur, feed: str, spec: dict, case: dict, sha: str, failures: list[
         )
 
 
+def check_landing_to_gold(
+    cur, feed: str, name: str, sha: str, since, failures: list[str], seconds: list[float]
+) -> None:
+    """16.4: a file that reached gold in this run has its landing time (the landing object's
+    LastModified) and its gold time (set after the feed DAG's dbt build), in that order. The
+    seconds between them are printed and collected: the numbers behind the landing-to-gold
+    SLO's target (docs/slos.md). A file recorded before this run (the upgrade workflow's
+    second pass, where every file is a duplicate) is not measured."""
+    cur.execute(
+        "select received_at >= %s, landed_at, gold_at, extract(epoch from gold_at - landed_at)"
+        " from ops.intake_file where feed = %s and file_sha256 = %s",
+        (since, feed, sha),
+    )
+    row = cur.fetchone()
+    if row is None or not row[0]:
+        return
+    _, landed_at, gold_at, secs = row
+    if landed_at is None or gold_at is None:
+        failures.append(f"{name}: landed_at {landed_at}, gold_at {gold_at}: expected both set")
+    elif secs <= 0:
+        failures.append(f"{name}: gold_at is not after landed_at ({secs} s)")
+    else:
+        seconds.append(float(secs))
+        print(f"    {name}: landing to gold {float(secs):.1f} s")
+
+
 def sftp_upload(feed: str, name: str, data: bytes) -> None:
     """Upload as the feed's vendor would: its own account and key, the pinned host key,
     into /upload/<feed>/ with a .done marker once the file is complete."""
@@ -247,7 +273,9 @@ def trigger_and_wait(token: str, dag_id: str, failures: list[str]) -> None:
         failures.append(f"{dag_id} run state is {state!r}")
 
 
-def run_feed(s3, token: str, feed: str, spec: dict, failures: list[str]) -> None:
+def run_feed(
+    s3, token: str, feed: str, spec: dict, failures: list[str], since, seconds: list[float]
+) -> None:
     import psycopg
     from smoke import step
 
@@ -281,6 +309,9 @@ def run_feed(s3, token: str, feed: str, spec: dict, failures: list[str]) -> None
     with psycopg.connect(os.environ["WAREHOUSE_DSN"]) as conn, conn.cursor() as cur:
         for case in spec["cases"]:
             check_case(cur, feed, spec, case, sha[case["fixture"]], failures)
+            if case["status"] != "quarantined":
+                check_landing_to_gold(cur, feed, case["fixture"], sha[case["fixture"]], since,
+                                      failures, seconds)  # fmt: skip
 
 
 def main() -> int:
@@ -297,12 +328,23 @@ def main() -> int:
     )
     _, body = request("POST", f"{AIRFLOW_URL}/auth/token", {"username": USER, "password": PASSWORD})
     failures: list[str] = []
-    for feed, spec in cases["feeds"].items():
-        run_feed(s3, body["access_token"], feed, spec, failures)
-    # Stage 2: the late-file check runs in the cluster and records into ops.incident.
-    trigger_and_wait(body["access_token"], "feed_sla", failures)
     import psycopg
 
+    with psycopg.connect(os.environ["WAREHOUSE_DSN"]) as conn, conn.cursor() as cur:
+        cur.execute("select now()")
+        since = cur.fetchone()[0]  # files recorded from here on are this run's
+    seconds: list[float] = []
+    for feed, spec in cases["feeds"].items():
+        run_feed(s3, body["access_token"], feed, spec, failures, since, seconds)
+    if seconds:  # 16.4: the numbers behind the landing-to-gold target (docs/slos.md)
+        ranked = sorted(seconds)
+        p95 = ranked[max(0, -(-95 * len(ranked) // 100) - 1)]  # nearest rank
+        print(
+            f"landing to gold: {len(ranked)} file(s), max {ranked[-1]:.1f} s,"
+            f" p95 {p95:.1f} s (nearest rank)"
+        )
+    # Stage 2: the late-file check runs in the cluster and records into ops.incident.
+    trigger_and_wait(body["access_token"], "feed_sla", failures)
     with psycopg.connect(os.environ["WAREHOUSE_DSN"]) as conn, conn.cursor() as cur:
         cur.execute("select to_regclass('ops.incident') is not null")
         if not cur.fetchone()[0]:
