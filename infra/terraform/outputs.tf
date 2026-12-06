@@ -66,6 +66,12 @@ output "intake_api_keys" {
   sensitive   = true
 }
 
+output "intake_webhook_keys" {
+  description = "16.2: each client's key for signing file-ready webhooks (dip/webhooks.py)."
+  value       = { for name in keys(local.api_clients) : name => random_password.webhook_key[name].result }
+  sensitive   = true
+}
+
 output "observability" {
   description = "How to reach Prometheus and Grafana (observability profile), or null."
   value = local.observability ? {

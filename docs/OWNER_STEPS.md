@@ -31,37 +31,6 @@ Select-String -Path infra/terraform/terraform.tfstate* -Pattern "sk-ant-", "AIza
 **Check.** The last command prints nothing. Set the key again (`$env:ANTHROPIC_API_KEY`) only
 when you next want the agents to run live.
 
-### [ ] Decide: Dependabot #199 brings two packages the repo has never had
-
-**Why.** #199 groups 52 Python updates. Two of them now require a package that no lock has,
-so the install fails: `deepdiff` 9.2.1 needs `cachebox` (6.1.2 or newer, below 7) and
-`importlib-metadata` 10.2.0 needs `lazy-importer` (on Python before 3.15). A new dependency
-needs your OK (CLAUDE.md directive 11). A third, `python-dateutil` 4.0.0, now needs `tzdata` on
-every platform; `tzdata` is already locked, for Windows only. Separately, the lock check fails
-because some of the updates (fastapi 0.165.0, for one) are newer than the locks' cutoff
-(`requirements/cutoff.timestamp`, 2026-11-04).
-
-**Claude recommends:** do not OK `lazy-importer` as it stands: version 0.1.0 on PyPI names no
-author and no project URL. Check `cachebox` on PyPI too. Then either OK both and take the group
-in one PR that moves the cutoff (`python scripts/lock.py --refresh`) and re-checks every lock
-with pip-audit, or keep `deepdiff` and `importlib-metadata` below those versions with
-Dependabot ignore rules and take the other 50.
-
-Reply in chat: "#199 OK both", "#199 pin deepdiff and importlib-metadata", or "#199 hold".
-
-### [ ] Decide: the Anthropic SDK 1.x to 2.x (Dependabot #200)
-
-**Why.** #200 moves `anthropic` from 1.12.0 to 2.12.0, a major version (released 2026-11-20).
-The tests pass with it, but they replay recordings and never call the API, so only a live
-call shows the client still works, and a live call spends. The lock check also fails: 2.12.0
-is newer than the locks' cutoff (2026-11-04).
-
-**Claude recommends:** take it after #199, in the same cutoff refresh. Then make one short live
-Claude call (a few hundredths of a cent, under the $5 cap) to confirm the client still sends
-and reads messages. Until then, #200 stays open.
-
-Reply in chat: "#200 yes, one live check" or "#200 hold".
-
 ### [ ] Last: record the three-minute walkthrough (23.2)
 
 **Why.** A short video of one bad file going through the platform (detected, quarantined,
@@ -149,6 +118,22 @@ Upload the video wherever you keep it and tell Claude the link; it goes into the
 "What it looks like" section.
 
 ## Done
+
+### [x] Decisions (owner, 2026-12-05)
+
+- **Order of work:** 16.2 (#206, merged under the standing rule when green), then 22.1, then
+  19.3, then 16.4, then 24.38's second part.
+- **19.3:** fix the out-of-memory error on the 1M-member run before #207 is merged; heavy runs
+  go to GitHub runners, no Docker on the laptop.
+- **Dependabot #199:** keep `deepdiff` and `importlib-metadata` below the versions that need a
+  new package (`requirements/hold.constraints` and Dependabot ignore rules); do not take
+  `lazy-importer`. The other updates are taken.
+- **Dependabot #200 (anthropic 2.x):** yes, after #199, with one live check inside the $5
+  Haiku cap, and its cost shown to the owner.
+- **Stage 20 and 19.4:** dropped. **Stages 17 and 18:** stay deferred. **Stage 15 and
+  16.3:** not now.
+- **Still the owner's, not built by Claude:** 19.2, 21.1 and 21.2 (the owner writes the
+  core), 22.2 (the owner reviews #204), 23.2 (the walkthrough recording).
 
 ### [x] Decisions (owner, 2026-12-03)
 

@@ -22,6 +22,13 @@ Apache-2.0.
 
 ## Order of work (set by the user on 2026-11-08)
 
+**Owner's decisions, 2026-12-05:** next, in this order: 16.2 (#206), 22.1, 19.3 (the 1M run's
+out-of-memory error fixed before #207 merges), 16.4, then 24.38's second part. Stage 20 and
+19.4 are dropped; Stages 17 and 18 stay deferred; Stage 15 and 16.3 not now. 19.2, 21.1,
+21.2, 22.2 (#204) and 23.2 stay the owner's. Dependabot #199: `deepdiff` and
+`importlib-metadata` held below the versions that need a new package; #200 after it, with one
+live check under the $5 cap.
+
 **Owner's decisions, 2026-12-03 (the order of work stays as below):** Stage 19 runs 19.1 and
 19.3 (19.2 held for the owner, 19.4 dropped); Stage 16 runs 16.2 and 16.4 (16.3 not now);
 Stage 20 is not planned; Stage 21's two items are held for the owner, who writes their core
@@ -312,11 +319,21 @@ Incident: the flood (runbook `15-flood.md`).
   (`max_active_runs=1`); rather than a pool per feed, every feed's dbt build shares one
   `dip_dbt` pool (2 slots, `dbt_pool_slots`), made by Terraform's `airflow_pools` Job, so a
   burst queues in Airflow instead of in Postgres.
-- [ ] **16.2 Inbound webhooks:** HMAC-signed "file ready" endpoint on the intake API, the
+- [x] **16.2 Inbound webhooks:** HMAC-signed "file ready" endpoint on the intake API, the
   key in a Kubernetes Secret, replay protection, every call audited
   Decided (owner, 2026-12-03): option b. Each call is written as a small JSON object in MinIO
   (`landing/_webhooks/`); the next `sftp_sync` run audits it into `ops.audit_log` and acts on
   it. No new network flow; 24.16's boundary stays.
+  Done 2026-12-03 (`dip/webhooks.py`): `POST /v1/feeds/<feed>/ready` with the client's API key
+  and an HMAC-SHA256 signature over the timestamp, the feed and the body, under a per-client
+  webhook key (Terraform, in the intake API's Secret; output `intake_webhook_keys`). A timestamp
+  more than 5 minutes off, or the same signed call twice (a guard that outlives the audit), is
+  refused; the body is capped at 4096 bytes and calls count against the client's rate. Every
+  call, accepted or refused, is written to `landing/_webhooks/`; `sftp_sync` audits each into
+  `ops.audit_log` (`vendor:<client>`, `webhook.file_ready`) and triggers the feeds accepted
+  calls named. The
+  agents' refused-call alert leaves vendors out. `sftp_sync` is scheduled every 10 minutes but
+  starts paused, like every DAG here, so a deployment must unpause it.
 - [ ] **16.3 Alertmanager**, behind an on/off value in the Helm values, its memory on the
   laptop measured and reported, with a webhook receiver (a small local sink
   that opens or annotates an `ops.incident`), so "a run fails, a contract breaks, an eval
@@ -414,8 +431,11 @@ Incident: the first bottleneck the load test finds (write-up in `docs/incidents.
   catalog, bronze written as Iceberg, read by dbt through DuckDB or Trino. Only if the
   memory rule allows, measured in the PR
   Dropped (owner, 2026-12-03). 19.1 to 19.3 go ahead on GitHub runners at $0.
+  Dropped (owner, 2026-12-05).
 
 ## Stage 20: Users and tenants
+
+**Dropped (owner, 2026-12-05):** none of 20.1 to 20.5 will be built.
 
 **Not planned (owner, 2026-12-03):** no Keycloak (20.1), so 20.1 to 20.5 are not planned. Access
 stays per-agent API keys and per-person approval tokens (24.11).
