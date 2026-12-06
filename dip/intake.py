@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import PurePosixPath
@@ -27,6 +28,20 @@ from dip.excelfeed import validate_excel
 from dip.fhir import BundleResult, Resource, Violation, validate_bundle
 from dip.storage import ObjectStore
 from dip.warehouse import IntakeRecord, QuarantineRecord, Warehouse
+
+log = logging.getLogger(__name__)
+CGROUP_MEMORY = "/sys/fs/cgroup/memory.current"
+
+
+def _memory(stage: str, key: str) -> None:
+    """19.3: the container's memory (cgroup v2, every process in the task pod) after each
+    step of a file, so an out-of-memory kill shows which step grew. Nothing off Linux."""
+    try:
+        with open(CGROUP_MEMORY, encoding="ascii") as f:
+            used = int(f.read())
+    except (OSError, ValueError):
+        return
+    log.info("intake memory: %s after %s: %.0f MiB", key, stage, used / 2**20)
 
 
 @dataclass(frozen=True)
@@ -58,6 +73,7 @@ def process_file(
 ) -> Outcome:
     now = now or datetime.now(UTC)
     data = store.get(BUCKET_LANDING, landing_key)
+    _memory("read", landing_key)
     sha = hashlib.sha256(data).hexdigest()
     filename = PurePosixPath(landing_key).name
     ext = PurePosixPath(filename).suffix
@@ -66,6 +82,7 @@ def process_file(
 
     if not store.exists(BUCKET_RAW, raw_key):
         store.put(BUCKET_RAW, raw_key, data)
+        _memory("raw copy", landing_key)
 
     channel = store.metadata(BUCKET_LANDING, landing_key).get(CHANNEL_KEY, "minio")
     file_date, name_problems = _check_name(filename, contract, now)
@@ -120,6 +137,7 @@ def process_file(
     else:
         raise NotImplementedError(f"format {contract.format_type!r} arrives in a later stage")
 
+    _memory("validation", landing_key)
     quarantine: list[QuarantineRecord] = []
     qbase = f"{contract.feed}/{day}/{sha}"
     if result.file_rejected:
@@ -174,6 +192,7 @@ def process_file(
         loaded_at=now,
         csv_rows=result.accepted if csv_mode else [],
     )
+    _memory("load", landing_key)
     store.delete(BUCKET_LANDING, landing_key)
     return Outcome(
         landing_key,
