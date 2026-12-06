@@ -25,6 +25,7 @@ import csv
 import io
 import re
 from collections import Counter
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -44,7 +45,7 @@ class Row:
 @dataclass
 class CsvResult:
     file_violations: list[Violation] = field(default_factory=list)
-    accepted: list[Row] = field(default_factory=list)
+    accepted: Sequence[Row] = field(default_factory=list)
     rejected: list[tuple[Row, Violation]] = field(default_factory=list)
     skipped: Counter[str] = field(default_factory=Counter)
 
@@ -173,21 +174,76 @@ def _header_violations(header: list[str], spec: dict[str, Any]) -> list[Violatio
     return out
 
 
-def _mark_duplicates(
-    checked: list[tuple[Row, Violation | None]], name: str
-) -> list[tuple[Row, Violation | None]]:
-    """Every row sharing a non-empty key is rejected, because the file does not say which
-    one is right. Keys are counted over all rows that have a value for the column, so a
-    copy that fails another check still makes the other copy ambiguous; a row already
-    rejected keeps its first reason."""
-    keys = Counter(r.record.get(name, "") for r, _ in checked)
-    keys.pop("", None)
-    return [
-        (r, v)
-        if v is not None or keys[r.record.get(name, "")] < 2
-        else (r, Violation(f"KEY.DUPLICATE:{name}", f"{name} appears more than once"))
-        for r, v in checked
-    ]
+class _ParseError(Exception):
+    pass
+
+
+class AcceptedRows(Sequence[Row]):
+    """19.3: the accepted rows of a file without holding them all. Each iteration reads the
+    rows again from the source (for a CSV file, its bytes) and yields those that passed, so
+    a million-row file costs no more memory than one row; `len` is counted while checking.
+    Indexing walks the rows, which is meant for tests and small files only."""
+
+    def __init__(self, scan: Callable[[], Iterator[Row]], count: int):
+        self._scan = scan
+        self._count = count
+
+    def __len__(self) -> int:
+        return self._count
+
+    def __iter__(self) -> Iterator[Row]:
+        return self._scan()
+
+    def __getitem__(self, index):  # type: ignore[override]
+        if isinstance(index, slice):
+            return list(self)[index]
+        if index < 0:
+            index += self._count
+        for n, row in enumerate(self):
+            if n == index:
+                return row
+        raise IndexError(index)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, (list, tuple, AcceptedRows)):
+            return list(self) == list(other)
+        return NotImplemented
+
+    def __repr__(self) -> str:
+        return f"AcceptedRows({self._count} rows)"
+
+
+def _check_decodes(data: bytes, encoding: str) -> None:
+    """Raises UnicodeDecodeError if the bytes are not valid in the encoding, decoding a
+    megabyte at a time instead of holding the whole text."""
+    decoder = codecs.getincrementaldecoder(encoding)()
+    step = 1 << 20
+    for i in range(0, len(data), step):
+        decoder.decode(data[i : i + step])
+    decoder.decode(b"", final=True)
+
+
+def _csv_rows(data: bytes, fmt: dict[str, Any], blank: Counter[str] | None = None):
+    """The file's non-blank rows (the header first), parsed one at a time from the bytes."""
+
+    def lines() -> Iterator[str]:
+        stream = io.TextIOWrapper(io.BytesIO(data), encoding=fmt.get("encoding", "utf-8"),
+                                  newline="")  # fmt: skip
+        first = True
+        for line in stream:
+            yield line.removeprefix(BOM) if first else line
+            first = False
+
+    reader = csv.reader(lines(), delimiter=fmt.get("delimiter", ","),
+                        quotechar=fmt.get("quotechar", '"'), strict=True)  # fmt: skip
+    try:
+        for values in reader:
+            if values:
+                yield values
+            elif blank is not None:
+                blank["blank_line"] += 1
+    except csv.Error as exc:
+        raise _ParseError(f"line {reader.line_num}: {exc}") from None
 
 
 def validate_csv(data: bytes, contract: Any, received_at: datetime | None = None) -> CsvResult:
@@ -196,75 +252,128 @@ def validate_csv(data: bytes, contract: Any, received_at: datetime | None = None
     today = (received_at or datetime.now(UTC)).astimezone(UTC).date()
     result = CsvResult()
     try:
-        text = data.decode(fmt.get("encoding", "utf-8"))
+        _check_decodes(data, fmt.get("encoding", "utf-8"))
     except UnicodeDecodeError as exc:
         result.file_violations.append(
             Violation("FILE.ENCODING", f"not valid {fmt.get('encoding', 'utf-8')}: {exc.reason}")
         )
         return result
-    text = text.removeprefix(BOM)
-    reader = csv.reader(
-        io.StringIO(text, newline=""),
-        delimiter=fmt.get("delimiter", ","),
-        quotechar=fmt.get("quotechar", '"'),
-        strict=True,
-    )
-    try:
-        rows = list(reader)
-    except csv.Error as exc:
-        result.file_violations.append(
-            Violation("FILE.PARSE_ERROR", f"line {reader.line_num}: {exc}")
-        )
-        return result
     # Only truly blank lines (often a trailing newline) are dropped and counted. A row of
     # empty fields such as ",,,," is data and goes through the checks.
-    result.skipped["blank_line"] = sum(1 for r in rows if not r)
-    rows = [r for r in rows if r]
-    return check_rows(rows, spec, today, result)
+    blank: Counter[str] = Counter(blank_line=0)
+    try:
+        result = check_rows(lambda: _csv_rows(data, fmt, None), spec, today, result,
+                            first_pass=lambda: _csv_rows(data, fmt, blank))  # fmt: skip
+    except _ParseError as exc:
+        return CsvResult(file_violations=[Violation("FILE.PARSE_ERROR", str(exc))])
+    result.skipped.update(blank)
+    return result
+
+
+def _check_row(
+    n: int,
+    values: list[str],
+    header: list[str],
+    columns: list[dict[str, Any]],
+    today: date,
+    row_violations: dict[int, Violation] | None,
+) -> tuple[Row, Violation | None]:
+    values = [v.strip() for v in values]
+    if len(values) != len(header):
+        row = Row(n, dict(zip(header, values, strict=False)))
+        return row, Violation("ROW.FIELD_COUNT", f"{len(values)} fields, header has {len(header)}")
+    row = Row(n, dict(zip(header, values, strict=True)))
+    violation = (row_violations or {}).get(n)
+    for col in columns if violation is None else ():
+        violation = _check_value(col, row.record[col["name"]], today)
+        if violation:
+            break
+    return row, violation
 
 
 def check_rows(
-    rows: list[list[str]],
+    rows: list[list[str]] | Callable[[], Iterator[list[str]]],
     spec: dict[str, Any],
     today: date,
     result: CsvResult,
     row_violations: dict[int, Violation] | None = None,
+    first_pass: Callable[[], Iterator[list[str]]] | None = None,
 ) -> CsvResult:
     """Header, row and file checks on rows of text, the first being the header. Shared by
     the CSV and Excel readers, so both give the same reason codes for the same problems.
     `row_violations` are rows (1-based) the reader already found bad, such as Excel error
-    cells; they count like any other bad row."""
-    if not rows:
+    cells; they count like any other bad row.
+
+    19.3: `rows` may be a function that reads the rows again on each call (the CSV reader
+    passes one), so no pass holds them all: the first pass checks every row and counts the
+    unique columns' keys, a second (only when a key repeats) marks the duplicates, and the
+    accepted rows are read a last time as they are loaded. Only the rejected rows and the
+    keys stay in memory. `first_pass`, if given, is used for the first read (the CSV reader
+    counts blank lines there)."""
+    scan = rows if callable(rows) else (lambda: iter(rows))
+    it = (first_pass or scan)()
+    first = next(it, None)
+    if first is None:
         result.file_violations.append(Violation("FILE.EMPTY", "no header row"))
         return result
 
-    header = [h.strip() for h in rows[0]]
+    header = [h.strip() for h in first]
     result.file_violations.extend(_header_violations(header, spec))
     if result.file_violations:
+        for _ in it:  # the whole file is still read: a parse error later in it wins
+            pass
         return result
 
     columns = spec["columns"]
-    checked: list[tuple[Row, Violation | None]] = []
-    for n, values in enumerate(rows[1:], start=1):
-        values = [v.strip() for v in values]
-        if len(values) != len(header):
-            row = Row(n, dict(zip(header, values, strict=False)))
-            detail = f"{len(values)} fields, header has {len(header)}"
-            checked.append((row, Violation("ROW.FIELD_COUNT", detail)))
-            continue
-        row = Row(n, dict(zip(header, values, strict=True)))
-        violation = (row_violations or {}).get(n)
-        for col in columns if violation is None else ():
-            violation = _check_value(col, row.record[col["name"]], today)
-            if violation:
-                break
-        checked.append((row, violation))
-    for col in (c for c in columns if c.get("unique")):
-        checked = _mark_duplicates(checked, col["name"])
+    unique = [c["name"] for c in columns if c.get("unique")]
+    keys: dict[str, Counter[str]] = {name: Counter() for name in unique}
+    rejected: dict[int, tuple[Row, Violation]] = {}
+    total = 0
+    for n, values in enumerate(it, start=1):
+        total = n
+        row, violation = _check_row(n, values, header, columns, today, row_violations)
+        # Keys are counted over all rows that have a value for the column, so a copy that
+        # fails another check still makes the other copy ambiguous.
+        for name in unique:
+            key = row.record.get(name, "")
+            if key:
+                keys[name][key] += 1
+        if violation is not None:
+            rejected[n] = (row, violation)
+    repeated = {name: {k for k, c in counts.items() if c > 1} for name, counts in keys.items()}
+    del keys
 
-    result.accepted = [r for r, v in checked if v is None]
-    result.rejected = [(r, v) for r, v in checked if v is not None]
-    total = len(checked)
+    def clean_rows() -> Iterator[Row]:
+        """The rows no check rejected (each has as many fields as the header)."""
+        data = scan()
+        next(data)  # the header
+        for n, values in enumerate(data, start=1):
+            if n not in rejected:
+                yield Row(n, dict(zip(header, [v.strip() for v in values], strict=True)))
+
+    if any(repeated.values()):
+        # Every row sharing a non-empty key is rejected, because the file does not say
+        # which one is right; a row already rejected keeps its first reason.
+        for row in clean_rows():
+            for name in unique:
+                if row.record[name] in repeated[name]:
+                    rejected[row.row_number] = (
+                        row,
+                        Violation(f"KEY.DUPLICATE:{name}", f"{name} appears more than once"),
+                    )
+                    break
+
+    result.rejected = [rejected[n] for n in sorted(rejected)]
+    done = frozenset(rejected)
+
+    def accepted_rows() -> Iterator[Row]:
+        data = scan()
+        next(data)
+        for n, values in enumerate(data, start=1):
+            if n not in done:
+                yield Row(n, dict(zip(header, [v.strip() for v in values], strict=True)))
+
+    result.accepted = AcceptedRows(accepted_rows, total - len(rejected))
     min_rows = spec.get("min_rows", 1)
     max_ratio = float(spec.get("max_bad_row_ratio", 0.0))
     if total < min_rows:
@@ -272,11 +381,11 @@ def check_rows(
             Violation("FILE.TOO_FEW_ROWS", f"{total} data rows, contract requires {min_rows}")
         )
     elif result.rejected and spec["on_row_violation"] == "reject_file":
-        first = result.rejected[0][1].reason_code
+        first_code = result.rejected[0][1].reason_code
         result.file_violations.append(
             Violation(
                 "FILE.ROW_VIOLATIONS",
-                f"{len(result.rejected)} of {total} rows failed (first: {first})",
+                f"{len(result.rejected)} of {total} rows failed (first: {first_code})",
             )
         )
     elif total and len(result.rejected) / total > max_ratio:

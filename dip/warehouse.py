@@ -46,6 +46,29 @@ class QuarantineRecord:
     quarantine_key: str
 
 
+COPY_CHUNK = 128 * 1024
+
+
+def flushing_writer(cur: Any) -> Any:
+    """19.3: a COPY writer that waits until each chunk has reached the server.
+
+    psycopg's own writer flushes only on macOS. Elsewhere it hands each chunk to libpq,
+    which in psycopg's nonblocking mode grows its output buffer instead of waiting when
+    Postgres takes rows more slowly than they are produced. At 1M members that buffer (C
+    memory, invisible to tracemalloc) took the intake pod from 619 MiB after validation
+    past its 768 MiB limit (run 47609815194). Flushing every chunk bounds it to one chunk.
+    """
+    from psycopg.copy import LibpqWriter
+    from psycopg.generators import copy_to
+
+    class FlushingWriter(LibpqWriter):
+        def write(self, data: Any) -> None:
+            for i in range(0, len(data), COPY_CHUNK):
+                self.connection.wait(copy_to(self._pgconn, data[i : i + COPY_CHUNK], flush=True))
+
+    return FlushingWriter(cur)
+
+
 class Warehouse:
     def __init__(self, conn: Any):
         self.conn = conn
@@ -79,20 +102,18 @@ class Warehouse:
         try:
             with self.conn.cursor() as cur:
                 if csv_rows:
-                    cur.executemany(
-                        "insert into bronze.csv_record (feed, file_sha256, row_number, record,"
-                        " loaded_at) values (%s, %s, %s, %s::jsonb, %s)",
-                        [
-                            (
-                                intake.feed,
-                                intake.file_sha256,
-                                r.row_number,
-                                json.dumps(r.record, sort_keys=True),
-                                loaded_at,
+                    # 19.3: COPY, one row at a time from the (lazily read) accepted rows,
+                    # so a large file is never held as one list of parameters.
+                    with cur.copy(
+                        "copy bronze.csv_record (feed, file_sha256, row_number, record,"
+                        " loaded_at) from stdin",
+                        writer=flushing_writer(cur),
+                    ) as copy:
+                        for r in csv_rows:
+                            record = json.dumps(r.record, sort_keys=True)
+                            copy.write_row(
+                                (intake.feed, intake.file_sha256, r.row_number, record, loaded_at)
                             )
-                            for r in csv_rows
-                        ],
-                    )
                 if resources:
                     cur.executemany(
                         "insert into bronze.fhir_resource (feed, file_sha256, entry_index,"

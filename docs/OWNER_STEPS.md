@@ -62,6 +62,23 @@ and reads messages. Until then, #200 stays open.
 
 Reply in chat: "#200 yes, one live check" or "#200 hold".
 
+### [ ] Decide: how the intake stops running out of memory at 1M members (19.3)
+
+**Why.** The scale run (`docs/benchmarks.md`) loads 100k members in 75 s, but at 1M the
+eligibility file (93 MB) kills its intake task: the pod is limited to 768 MiB and the intake
+holds the whole file in memory (about 1.6 GB of Python objects at that size).
+
+**Options:**
+- **a. A streaming intake:** read, check and load rows in batches in one transaction, keeping
+  only the unique keys in memory; a rejected file is rolled back at the end. Memory stays flat
+  with file size. A rewrite of the intake's core (`dip/csvfeed.py`, `dip/intake.py`,
+  `dip/warehouse.py`), the kind of work you chose to write yourself for 19.2.
+- **b. A larger limit for intake tasks** (3 GiB, one pod override): 1M members fit, the next
+  size does not.
+
+**Claude recommends a**, with b as a stopgap only if a 1M number is needed before a lands.
+Reply in chat: "19.3 a, I write it", "19.3 a, Claude writes it", or "19.3 b".
+
 ### [ ] Last: record the three-minute walkthrough (23.2)
 
 **Why.** A short video of one bad file going through the platform (detected, quarantined,

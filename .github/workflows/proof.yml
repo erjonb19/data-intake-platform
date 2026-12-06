@@ -28,15 +28,18 @@ on:
         default: "0.25"
       job:
         # Stage 11 (S11.7): record the incident cases (and the demo) here, not on the laptop.
-        description: "proof (S10.6), stage-11-proof (S11.10), live-eval (S11.11), gemini- or claude-recordings, claude-agent-recordings (24.17), scaling (13.4), live-baseline (no key, $0)"
+        description: "proof (S10.6), stage-11-proof (S11.10), live-eval (S11.11), gemini- or claude-recordings, claude-agent-recordings (24.17), scaling (13.4), scale (19.3, $0), live-baseline (no key, $0)"
         type: choice
-        options: [proof, stage-11-proof, live-eval, gemini-recordings, claude-recordings, claude-agent-recordings, scaling, live-baseline]
+        options: [proof, stage-11-proof, live-eval, gemini-recordings, claude-recordings, claude-agent-recordings, scaling, scale, live-baseline]
         default: proof
       gemini_triage_case:
         # One triage case on Gemini, again, and nothing else (no incident case): a retry of a
         # case a full run could not record. Empty: the whole gemini-recordings run.
         description: "gemini-recordings only: re-record just this triage case (empty: all)"
         default: ""
+      scale_sizes:
+        description: "scale only (19.3): member counts, smallest first, space-separated"
+        default: "100000 1000000"
 
 permissions:
   contents: read
@@ -657,6 +660,91 @@ jobs:
       - name: Collect diagnostics
         if: failure()
         run: bash scripts/diagnostics.sh
+
+      - name: Tear down
+        if: always()
+        run: bash scripts/down.sh
+
+  # 19.3: the platform at volume, $0 (no model key, no model call). The core profile on a
+  # fresh kind cluster; scripts/proof_scale.py generates 100k and then 1M members (19.1),
+  # lands them in MinIO, runs the eligibility and claims DAGs, checks every row reached gold,
+  # and records throughput. The runner's peak memory is sampled as in e2e.yml. 1M members
+  # runs here only, never on the laptop. Results: the job summary and the `scale` artifact.
+  scale:
+    if: inputs.job == 'scale'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      TF_VAR_profiles: '["core"]'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.16.6"
+          terraform_wrapper: false
+
+      - name: Install kind
+        run: |
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          curl -fsSL "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64.sha256sum" \
+            | awk '{print $1"  kind"}' | sha256sum -c -
+          sudo install -m 0755 kind /usr/local/bin/kind
+
+      - name: Start the memory sampler
+        run: |
+          nohup bash -c 'peak=0; while :; do
+            used=$(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} END{print t-a}" /proc/meminfo)
+            [ "$used" -gt "$peak" ] && peak=$used && echo "$peak" > "$RUNNER_TEMP/mem-peak-kib"
+            sleep 5; done' >/dev/null 2>&1 &
+
+      - name: Bring up stack (no model key)
+        run: bash scripts/up.sh
+
+      - name: The scale run
+        env:
+          SIZES: ${{ inputs.scale_sizes }}  # 24.25: through env
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -q --require-hashes --no-deps -r requirements/build.txt && .venv/bin/pip install -q --require-hashes --no-deps --no-build-isolation -r requirements/e2e.txt
+          tf() { terraform -chdir=infra/terraform "$@"; }
+          AIRFLOW_URL="$(tf output -raw airflow_url)"
+          MINIO_URL="$(tf output -raw minio_api_url)"
+          AIRFLOW_PASSWORD="$(tf output -raw airflow_admin_password)"
+          MINIO_USER="$(tf output -raw minio_root_user)"
+          MINIO_PASSWORD="$(tf output -raw minio_root_password)"
+          WAREHOUSE_DSN="$(tf output -raw warehouse_dsn)"
+          export AIRFLOW_URL MINIO_URL AIRFLOW_PASSWORD MINIO_USER MINIO_PASSWORD WAREHOUSE_DSN
+          status=0
+          # shellcheck disable=SC2086 # SIZES is a list of numbers, split on purpose
+          PYTHONPATH=.:tests/e2e .venv/bin/python scripts/proof_scale.py artifacts/scale \
+            --sizes $SIZES || status=$?
+          cat artifacts/scale/results.md >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+
+      - name: Peak memory
+        if: always()
+        run: |
+          peak=$(cat "$RUNNER_TEMP/mem-peak-kib" 2>/dev/null || echo 0)
+          total=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
+          line=$(awk -v p="$peak" -v t="$total" 'BEGIN{printf "peak memory used on the runner: %.1f GiB of %.1f GiB", p/1048576, t/1048576}')
+          echo "$line"; echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p artifacts/scale && echo "$line" > artifacts/scale/memory.txt
+
+      # Before the upload, so a failed size's pod logs and cluster state go with its numbers.
+      - name: Collect diagnostics
+        if: failure()
+        run: bash scripts/diagnostics.sh
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scale
+          path: artifacts/
+          retention-days: 30
 
       - name: Tear down
         if: always()
