@@ -19,6 +19,7 @@ OWNED_SCHEMAS = (
     "omop",
     "deid",
     "omop_shareable",
+    "gold_shareable",
     "vocab",
     "dbt",
 )

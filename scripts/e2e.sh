@@ -68,6 +68,29 @@ wait_port "$API_PORT"
 # Stage 1+: the table-driven file-feed cases (tests/e2e/cases.yaml).
 "$py" "$REPO_ROOT/tests/e2e/run.py"
 
+# 22.1: the healthcare gold export, from the eligibility and claims the cases above loaded:
+# dbt builds gold_shareable from the runner, then `dip extract build --package
+# healthcare-gold` writes the package, checked against its contract and against gold.
+# dbt: the dev venv's if it has one, else its own venv from requirements/dbt.txt (the
+# hash-locked set the Airflow and MCP images install; nothing new).
+dbt_bin=""
+for c in "$REPO_ROOT/.venv/bin/dbt" "$REPO_ROOT/.venv/Scripts/dbt.exe" \
+         "$REPO_ROOT/.venv-dbt/bin/dbt" "$REPO_ROOT/.venv-dbt/Scripts/dbt.exe"; do
+  [[ -x "$c" ]] && dbt_bin="$c" && break
+done
+if [[ -z "$dbt_bin" ]]; then
+  log "installing dbt from requirements/dbt.txt into .venv-dbt (for the gold export check)"
+  "$(python_bin)" -m venv "$REPO_ROOT/.venv-dbt"
+  dbt_py="$REPO_ROOT/.venv-dbt/bin/python"
+  [[ -x "$dbt_py" ]] || dbt_py="$REPO_ROOT/.venv-dbt/Scripts/python.exe"
+  "$dbt_py" -m pip install -q --require-hashes --no-deps -r "$REPO_ROOT/requirements/build.txt"
+  "$dbt_py" -m pip install -q --require-hashes --no-deps --no-build-isolation \
+    -r "$REPO_ROOT/requirements/dbt.txt"
+  dbt_bin="$REPO_ROOT/.venv-dbt/bin/dbt"
+  [[ -x "$dbt_bin" ]] || dbt_bin="$REPO_ROOT/.venv-dbt/Scripts/dbt.exe"
+fi
+DIP_DBT_BIN="$dbt_bin" "$py" "$REPO_ROOT/tests/e2e/gold_export.py"
+
 # Stage 3: the observability profile, when deployed (CI's E2E deploys it).
 if tf output -json profiles | grep -q '"observability"'; then
   PROM_PORT="${PROM_PORT:-9090}"

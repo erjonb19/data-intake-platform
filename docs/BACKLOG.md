@@ -475,10 +475,17 @@ gone from every layer, with the audit rows.
 Incident: a copy of a member's data the first deletion run missed, found by its check
 (write-up in `docs/incidents.md`).
 
-- [ ] **22.1 Gold layer as the governed clinical agent's data source** (approved by the owner,
+- [x] **22.1 Gold layer as the governed clinical agent's data source** (approved by the owner,
   2026-12-03; it touches the other repo). Only after that repo's #50 and #40 are merged. A versioned, de-identified
   export of the healthcare gold layer (the shareable tier, under its PHI rules), a contract
   between the two repos, and an end-to-end check in one of them
+  Done 2026-12-05 (this repo's side; that repo's #50 and #40 are merged): a new shareable schema,
+  `gold_shareable` (dbt models with an enforced model contract, built on demand with
+  `--select tag:healthcare.gold_export`), from a restricted `deid.member_map` with its own HMAC
+  domain; `python -m dip extract build --package healthcare-gold --version 1.0.0`
+  (`dip/gold_export.py`, on `dip/extract.py`); the contract
+  `packs/healthcare/exports/healthcare_gold/v1.yaml`; the reader's guide `docs/exports.md`; the
+  kind E2E's `tests/e2e/gold_export.py`. The governed agent's side is its item 26
 - [ ] **22.2 Member data retention and deletion:** `dip forget --member <id>` removes a member
   from landing, bronze, silver, gold and quarantine (and any copy the export holds), with an
   `ops.audit_log` row; a retention period per layer with a scheduled purge; a test that no
