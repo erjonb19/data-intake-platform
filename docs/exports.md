@@ -171,8 +171,9 @@ platform's de-identification key, in its own schema, `gold_shareable` (readable 
   granted to nobody.
 - **One date shift per member**, 1 to 180 days either way and never 0, from the same key
   (its own domain, `member_shift`). Service dates, the only dates exported, all move by it,
-  so the days between a member's services are exact, and each calendar date is off by a
-  shift the reader does not know (but at most 180 days).
+  so the days between a member's services are exact. The shift is not published, but it is
+  not secret either: the window the real dates fall in bounds it, often tightly (the first
+  residual risk below).
 - **Year of birth only**, from the shifted birth date, with everyone 90 or older on the
   reference date (2026-01-01) given 1936.
 - **No coverage dates.** gold has `coverage_start` and `coverage_end`, but the payer feeds'
@@ -195,6 +196,24 @@ A dbt test tagged with the export (`dbt/tests/gold_export_deid_bounds.sql`) fail
 if any year of birth is before 1936 or any member's shift is 0 or beyond 180 days.
 
 ### Residual risks (the reader's to manage)
+
+- **The shift can be narrowed from the date window, and then undone.** Every real service
+  date lies between 2020-01-01 and 2026-01-01: the claims generator
+  (`packs/healthcare/generators/claims.py`) drops lines before 2020-01-01, and Synthea's
+  end date is the reference date, 2026-01-01, which the contract publishes. A member's
+  exported (shifted) date is the real date plus their shift `s`, so
+  `max(service_date) - 2026-01-01 <= s <= min(service_date) - 2020-01-01`, with the
+  exported service dates. For example, a member whose shifted dates run from 2020-03-15 to
+  2026-03-10 has `s` between +68 and +74 days (2026-03-10 is 68 days after 2026-01-01,
+  2020-03-15 is 74 days after 2020-01-01). A member with many claims spread over the
+  window has `s` pinned to within days, and then every real service date follows, to
+  within those days, including a newborn's first service (near the birth date) and a
+  decedent's last (near the death date). With synthetic data this is accepted for now. A
+  stronger mitigation, such as coarsening dates (to month or year) or suppressing dates
+  near the window's edges, is the owner's decision and would be a new contract version.
+  The OMOP shareable tier has a similar property:
+  `share_observation_period.observation_period_end_date` is often the shifted Synthea end
+  date, which gives that person's shift directly.
 
 - **Linking to the OMOP tier by content.** The claims are derived from the same Synthea
   encounters as the OMOP tier. A reader holding both `gold_shareable` (or this package) and

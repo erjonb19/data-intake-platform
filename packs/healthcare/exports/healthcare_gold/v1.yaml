@@ -35,7 +35,19 @@ phi_rules:
     leaves the platform; only its fingerprint is in datapackage.json.
   - Each member has one date shift, 1 to 180 days either way, never 0, from the same key.
     The member's only exported dates, service dates, move by it, so intervals between a
-    member's services are exact and each calendar date is off by the unknown shift.
+    member's services are exact. The shift is not published, but the date window bounds it
+    (the next rule).
+  - Residual risk, accepted for now with synthetic data - every real service date lies in
+    2020-01-01 to 2026-01-01 (the claims generator drops earlier lines; Synthea ends on the
+    reference date above), so a member's shift s satisfies
+    max(service_date) - 2026-01-01 <= s <= min(service_date) - 2020-01-01 on the exported
+    dates. Shifted dates from 2020-03-15 to 2026-03-10, for example, pin s between +68 and
+    +74 days. A member with many claims across the window has s known to within days, and
+    with it every real service date, including a newborn's first service (near birth) and
+    a decedent's last (near death). A stronger mitigation (coarsening dates, or suppressing
+    dates near the window's edges) is the owner's decision and a new contract version. The
+    OMOP shareable tier has a similar property (share_observation_period's
+    observation_period_end_date is often the shifted Synthea end date).
   - No coverage dates. The payer feeds start coverage at max(birth date, 2020-01-01) and
     end it at death, so a shifted coverage start would reveal the shift (and every real
     service date) or the birth date, and a coverage end the death date.

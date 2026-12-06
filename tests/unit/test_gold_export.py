@@ -188,8 +188,11 @@ def test_contract_holds_none_of_golds_identifying_columns():
 
 
 def test_reference_date_is_dbts():
+    """dbt's var deid_reference_date is the date v1.yaml publishes (ages are top-coded, and
+    the service-date window ends, there)."""
     project = yaml.safe_load((DBT / "dbt_project.yml").read_text(encoding="utf-8"))
-    assert CONTRACT["deid_reference_date"] == project["vars"]["deid_reference_date"]
+    v1 = gold_export.load_contract(1)
+    assert project["vars"]["deid_reference_date"] == v1["deid_reference_date"] == "2026-01-01"
 
 
 # The dbt models: their enforced columns are the contract's
