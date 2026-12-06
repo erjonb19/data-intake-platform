@@ -1,11 +1,23 @@
+# 24.38 (part 2): encryption at rest. MinIO's built-in KMS with one static 256-bit key,
+# made here (random_bytes, like the Fernet key; it lives in Terraform's local state and this
+# Secret, never in git), and every bucket's default encryption set to SSE-S3
+# (minio_encryption below), so each object written from then on is stored encrypted, by
+# whatever client writes it, with no client change. Objects already stored stay as they
+# were until rewritten (bucket encryption applies to new writes only). Losing the key loses
+# the objects: it goes with the cluster (a new cluster makes a new key and a new volume).
+resource "random_bytes" "minio_kms" {
+  length = 32
+}
+
 resource "kubernetes_secret_v1" "minio" {
   metadata {
     name      = "minio-credentials"
     namespace = kubernetes_namespace_v1.data.metadata[0].name
   }
   data = {
-    MINIO_ROOT_USER     = local.minio_user
-    MINIO_ROOT_PASSWORD = local.pw["minio_root"]
+    MINIO_ROOT_USER      = local.minio_user
+    MINIO_ROOT_PASSWORD  = local.pw["minio_root"]
+    MINIO_KMS_SECRET_KEY = "dip-minio-key:${random_bytes.minio_kms.base64}"
   }
 }
 
@@ -44,6 +56,11 @@ resource "kubernetes_deployment_v1" "minio" {
     template {
       metadata {
         labels = { app = "minio" }
+        # 24.38: a changed Secret (the KMS key added to an existing cluster) restarts MinIO,
+        # which reads it only at start.
+        annotations = {
+          "dip/config-sha" = sha256(jsonencode(kubernetes_secret_v1.minio.data))
+        }
       }
 
       spec {
@@ -244,6 +261,120 @@ resource "kubernetes_job_v1" "minio_buckets" {
   }
 
   depends_on = [kubernetes_deployment_v1.minio, kubernetes_service_v1.minio]
+}
+
+# 24.38: every bucket's default encryption is SSE-S3 (MinIO's KMS key above). `mc encrypt
+# set` takes one bucket and the image has no shell, so one container per bucket, in order.
+# Idempotent; renamed (so rerun) when the buckets change. A bucket's encryption setting is
+# kept in its metadata, not tied to the key. Every MinIO user Job waits for this one, so no
+# service writes an object before its bucket encrypts.
+locals {
+  minio_sse_buckets = { for i, b in var.minio_buckets : format("%02d", i) => b }
+}
+
+resource "kubernetes_job_v1" "minio_encryption" {
+  metadata {
+    name      = "minio-sse-${substr(sha256(join(",", var.minio_buckets)), 0, 8)}"
+    namespace = kubernetes_namespace_v1.data.metadata[0].name
+  }
+
+  spec {
+    backoff_limit = 10
+
+    template {
+      metadata {}
+      spec {
+        restart_policy = "OnFailure"
+
+        dynamic "init_container" {
+          for_each = local.minio_sse_buckets
+          content {
+            name  = "mc-${init_container.key}"
+            image = var.minio_client_image
+            security_context {
+              run_as_non_root            = true
+              run_as_user                = 65532
+              allow_privilege_escalation = false
+              read_only_root_filesystem  = true
+              capabilities {
+                drop = ["ALL"]
+              }
+              seccomp_profile {
+                type = "RuntimeDefault"
+              }
+            }
+            args = ["encrypt", "set", "sse-s3", "local/${init_container.value}"]
+            env {
+              name = "MC_HOST_local"
+              value_from {
+                secret_key_ref {
+                  name = kubernetes_secret_v1.minio_admin.metadata[0].name
+                  key  = "MC_HOST_local"
+                }
+              }
+            }
+            env {
+              name  = "MC_CONFIG_DIR"
+              value = "/tmp/mc"
+            }
+            volume_mount {
+              name       = "tmp"
+              mount_path = "/tmp"
+            }
+          }
+        }
+
+        # What the buckets now say (in the Job's log).
+        container {
+          name  = "mc-info"
+          image = var.minio_client_image
+          security_context {
+            run_as_non_root            = true
+            run_as_user                = 65532
+            allow_privilege_escalation = false
+            read_only_root_filesystem  = true
+            capabilities {
+              drop = ["ALL"]
+            }
+            seccomp_profile {
+              type = "RuntimeDefault"
+            }
+          }
+          args = ["encrypt", "info", "local/${var.minio_buckets[0]}"]
+          env {
+            name = "MC_HOST_local"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret_v1.minio_admin.metadata[0].name
+                key  = "MC_HOST_local"
+              }
+            }
+          }
+          env {
+            name  = "MC_CONFIG_DIR"
+            value = "/tmp/mc"
+          }
+          volume_mount {
+            name       = "tmp"
+            mount_path = "/tmp"
+          }
+        }
+
+        volume {
+          name = "tmp"
+          empty_dir {}
+        }
+      }
+    }
+  }
+
+  wait_for_completion = true
+
+  timeouts {
+    create = "5m"
+  }
+
+  depends_on = [kubernetes_job_v1.minio_buckets]
 }
 
 # 24.13: MinIO root's credentials for the mc Jobs, and the passwords those Jobs give the

@@ -1,9 +1,39 @@
 # 24.38 (part 1): TLS for Postgres inside the cluster. One self-signed CA, made here, signs
 # the server's certificate. Postgres turns ssl on and its pg_hba.conf takes TCP logins only
-# over TLS, so no password or row crosses the pod network in the clear. libpq's default
-# (sslmode=prefer) takes TLS whenever the server offers it, so the Python clients, psql and
-# Airflow need no change; Marquez's JDBC URL asks for it (marquez.tf). Clients checking the
-# certificate (verify-full, with this CA mounted in every pod) is part 2.
+# over TLS, so no password or row crosses the pod network in the clear.
+#
+# 24.38 (part 2): every client checks the certificate. The CA's certificate (public; never
+# its key) is in a ConfigMap, dip-ca, in each namespace with a Postgres client, mounted at
+# /etc/dip-ca in every pod that connects. libpq's clients (psycopg, psycopg2, SQLAlchemy,
+# dbt, psql, pg_dump) and asyncpg read PGSSLMODE=verify-full and PGSSLROOTCERT from the
+# environment (local.pg_verify_env), so no DSN changes; Marquez's JDBC URL names both
+# (marquez.tf). The certificate's names cover every name a client uses: the Service's FQDN,
+# its short names, and localhost for the NodePort and port-forwards.
+
+locals {
+  ca_dir = "/etc/dip-ca"
+  pg_verify_env = {
+    PGSSLMODE     = "verify-full"
+    PGSSLROOTCERT = "/etc/dip-ca/ca.crt"
+  }
+  # The namespaces with a Postgres client (Marquez's only with the observability profile).
+  ca_namespaces = merge({
+    data    = kubernetes_namespace_v1.data.metadata[0].name
+    airflow = kubernetes_namespace_v1.airflow.metadata[0].name
+  }, local.observability ? { obs = kubernetes_namespace_v1.obs[0].metadata[0].name } : {})
+}
+
+# The CA's certificate for the clients (public: a client needs it to check the server).
+resource "kubernetes_config_map_v1" "ca" {
+  for_each = local.ca_namespaces
+  metadata {
+    name      = "dip-ca"
+    namespace = each.value
+  }
+  data = {
+    "ca.crt" = tls_self_signed_cert.ca.cert_pem
+  }
+}
 
 resource "tls_private_key" "ca" {
   algorithm   = "ECDSA"

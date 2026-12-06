@@ -736,6 +736,28 @@ Delivers: the repo measured against `docs/SECURITY_STANDARDS.md`, the owner's st
   need no change; Marquez's JDBC URL asks for it. `tests/e2e/postgres_tls.py` checks it. Still
   open: clients checking the certificate (`verify-full`, the CA mounted in every pod), MinIO
   over HTTPS, and SSE.
+  Part 2, 2026-12-06: every Postgres client checks the certificate. The CA's certificate is
+  in a `dip-ca` ConfigMap (dip-data, dip-airflow, dip-obs), mounted at `/etc/dip-ca` in every
+  pod that connects, which runs with `PGSSLMODE=verify-full` and `PGSSLROOTCERT` (libpq,
+  psycopg, SQLAlchemy, dbt, psql, pg_dump and asyncpg read them; no DSN changed): every
+  Airflow pod, task pods and the chart's Jobs included (`infra/helm-values/airflow.yaml`), the
+  MCP server, the approvals page, the metrics exporter, the platform check, the backup's two
+  steps, the roles, audit-owner, warehouse-init, pools and MCP-viewer Jobs, the proof
+  workflow's pods and runner steps, and the E2E driver. Marquez's JDBC URL says
+  `sslmode=verify-full` with the CA. SSE: MinIO's KMS with a static key Terraform generates
+  (`random_bytes`, like the Fernet key), and every bucket's default encryption SSE-S3 (the
+  `minio-sse-*` Job), before any MinIO user is made; objects stored before stay unencrypted
+  until rewritten. `tests/e2e/postgres_tls.py` (verify-full passes for localhost, fails for
+  another name and another CA, and the in-cluster clients run with it) and
+  `tests/e2e/minio_sse.py`. Still open: **MinIO over HTTPS.** Left for its own PR because,
+  unlike verify-full, it cannot move one client at a time: once MinIO serves TLS every client
+  must switch to `https://` with the CA in the same change, and they are many: the Airflow
+  `minio` connection (remote task logs and every DAG's S3 calls), the intake API, the MCP
+  server, the backup upload, `dip restore`'s presigned URL that the Postgres pod downloads,
+  every `mc` Job (`MC_HOST_local`, with the CA in `$MC_CONFIG_DIR/certs/CAs/`), the probes
+  (scheme HTTPS), the network-policy E2E's `wget`, the smoke DAG's check, and the
+  E2E and smoke drivers through the NodePort (`minio_api_url` output, `AWS_CA_BUNDLE`), plus a
+  MinIO certificate from the same CA naming the Service's names and localhost.
 - [x] **24.39 Model API keys out of Terraform state** (Low): the model-key Secret created with kubectl from the environment, or OpenTofu state encryption (13.5).
 - [x] **24.40 IaC scan in CI** (Low): `trivy config infra/` beside the image scan.
   2026-11-11: built in report mode (the `security` workflow's `iac` job, its findings in the job

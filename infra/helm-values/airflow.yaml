@@ -74,9 +74,19 @@ config:
 migrateDatabaseJob:
   useHelmHooks: false
   applyCustomEnv: false
+  env: # 24.38, as extraEnv below
+    - name: PGSSLMODE
+      value: verify-full
+    - name: PGSSLROOTCERT
+      value: /etc/dip-ca/ca.crt
 createUserJob:
   useHelmHooks: false
   applyCustomEnv: false
+  env: # 24.38, as extraEnv below
+    - name: PGSSLMODE
+      value: verify-full
+    - name: PGSSLROOTCERT
+      value: /etc/dip-ca/ca.crt
   defaultUser:
     username: admin
     email: admin@example.com
@@ -116,6 +126,27 @@ workers:
 # `env` (extra environment for every Airflow container) is set by Terraform (airflow.tf:
 # DIP_OCR_IMAGE, OPENLINEAGE_URL). Helm replaces lists whole, so an `env:` list here would
 # be dropped; add entries there instead.
+
+# 24.38: every Airflow container checks Postgres's certificate against the cluster's CA
+# (infra/terraform/tls.tf): the dip-ca ConfigMap at /etc/dip-ca, and libpq's (and
+# asyncpg's) PGSSLMODE and PGSSLROOTCERT, so the metadata database, the warehouse
+# connection, dbt and the agent runners all use verify-full without a change to any DSN.
+# `volumes` and `volumeMounts` reach every Airflow container, the task pods' template and
+# the chart's Jobs included; `extraEnv` reaches all but the two Jobs below, which take
+# only their own `env` (applyCustomEnv: false).
+volumes:
+  - name: dip-ca
+    configMap:
+      name: dip-ca
+volumeMounts:
+  - name: dip-ca
+    mountPath: /etc/dip-ca
+    readOnly: true
+extraEnv: |
+  - name: PGSSLMODE
+    value: verify-full
+  - name: PGSSLROOTCERT
+    value: /etc/dip-ca/ca.crt
 
 # Cut to save memory (PLAN.md section 5): no deferrable operators yet.
 triggerer:

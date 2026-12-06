@@ -100,6 +100,9 @@ jobs:
           tf() { terraform -chdir=infra/terraform "$@"; }
           export KUBECONFIG="$(tf output -raw kubeconfig_path)"
           export WAREHOUSE_DSN="$(tf output -raw warehouse_dsn)"
+          # 24.38: the runner's own warehouse logins check the certificate, as e2e.sh's do.
+          tf output -raw ca_cert_pem > "$RUNNER_TEMP/dip-ca.crt"
+          export PGSSLMODE=verify-full PGSSLROOTCERT="$RUNNER_TEMP/dip-ca.crt"
           export APPROVALS_TOKEN="$(tf output -raw approvals_token)"
           export AIRFLOW_IMAGE="dip-airflow:$(jq -r .airflow_image_tag infra/terraform/image.auto.tfvars.json)"
           # `dip approvals execute` commits the contract branch: a runner has no git identity.
@@ -551,6 +554,9 @@ jobs:
           tf() { terraform -chdir=infra/terraform "$@"; }
           export KUBECONFIG="$(tf output -raw kubeconfig_path)"
           export WAREHOUSE_DSN="$(tf output -raw warehouse_dsn)"
+          # 24.38: the runner's own warehouse logins check the certificate, as e2e.sh's do.
+          tf output -raw ca_cert_pem > "$RUNNER_TEMP/dip-ca.crt"
+          export PGSSLMODE=verify-full PGSSLROOTCERT="$RUNNER_TEMP/dip-ca.crt"
           export AIRFLOW_PASSWORD="$(tf output -raw airflow_admin_password)"
           export AIRFLOW_IMAGE="dip-airflow:$(jq -r .airflow_image_tag infra/terraform/image.auto.tfvars.json)"
           kubectl -n dip-obs port-forward svc/prometheus-server 9090:80 >/dev/null 2>&1 &

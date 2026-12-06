@@ -110,13 +110,14 @@ resource "kubernetes_secret_v1" "platform_check" {
     name      = "dip-platform-check"
     namespace = local.airflow_ns
   }
-  data = {
+  # 24.38: with PGSSLMODE and PGSSLROOTCERT (the CA is mounted in the CronJob's pod).
+  data = merge(local.pg_verify_env, {
     DIP_WAREHOUSE_DSN    = "postgresql://dip_platform_check:${local.pw["pg_platform_check"]}@${local.postgres_host}:5432/warehouse"
     DIP_AIRFLOW_URL      = "http://airflow-api-server.${local.airflow_ns}.svc.cluster.local:8080"
     DIP_AIRFLOW_USER     = local.mcp_airflow_user
     DIP_AIRFLOW_PASSWORD = local.pw["airflow_mcp_viewer"]
     DIP_K8S_NAMESPACE    = local.airflow_ns
-  }
+  })
 }
 
 # S11.10: the warehouse schema and every login's grants, applied at deploy (Warehouse.init,
@@ -169,9 +170,28 @@ resource "kubernetes_job_v1" "warehouse_init" {
               }
             }
           }
+          # 24.38: check the server's certificate against the cluster's CA (tls.tf).
+          dynamic "env" {
+            for_each = local.pg_verify_env
+            content {
+              name  = env.key
+              value = env.value
+            }
+          }
+          volume_mount {
+            name       = "dip-ca"
+            mount_path = local.ca_dir
+            read_only  = true
+          }
           resources {
             requests = { cpu = "50m", memory = "128Mi" }
             limits   = { memory = "384Mi" }
+          }
+        }
+        volume {
+          name = "dip-ca"
+          config_map {
+            name = kubernetes_config_map_v1.ca["airflow"].metadata[0].name
           }
         }
       }
@@ -238,9 +258,22 @@ resource "kubernetes_job_v1" "postgres_audit_owner" {
               }
             }
           }
+          # 24.38: check the server's certificate against the cluster's CA (tls.tf).
+          dynamic "env" {
+            for_each = local.pg_verify_env
+            content {
+              name  = env.key
+              value = env.value
+            }
+          }
           volume_mount {
             name       = "sql"
             mount_path = "/sql"
+            read_only  = true
+          }
+          volume_mount {
+            name       = "dip-ca"
+            mount_path = local.ca_dir
             read_only  = true
           }
         }
@@ -248,6 +281,12 @@ resource "kubernetes_job_v1" "postgres_audit_owner" {
           name = "sql"
           config_map {
             name = kubernetes_config_map_v1.postgres_roles.metadata[0].name
+          }
+        }
+        volume {
+          name = "dip-ca"
+          config_map {
+            name = kubernetes_config_map_v1.ca["data"].metadata[0].name
           }
         }
       }
@@ -306,6 +345,12 @@ resource "kubernetes_cron_job_v1" "platform_check" {
                 name  = "DIP_QUEUED_STALE_SECONDS"
                 value = "300"
               }
+              # 24.38: the CA its Secret's PGSSLROOTCERT names.
+              volume_mount {
+                name       = "dip-ca"
+                mount_path = local.ca_dir
+                read_only  = true
+              }
               resources {
                 requests = { cpu = "50m", memory = "96Mi" }
                 limits   = { memory = "256Mi" }
@@ -320,6 +365,12 @@ resource "kubernetes_cron_job_v1" "platform_check" {
                 seccomp_profile {
                   type = "RuntimeDefault"
                 }
+              }
+            }
+            volume {
+              name = "dip-ca"
+              config_map {
+                name = kubernetes_config_map_v1.ca["airflow"].metadata[0].name
               }
             }
           }

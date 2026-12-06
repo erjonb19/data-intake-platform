@@ -214,7 +214,7 @@ resource "kubernetes_job_v1" "airflow_minio_user" {
   timeouts {
     create = "5m"
   }
-  depends_on = [kubernetes_job_v1.minio_buckets]
+  depends_on = [kubernetes_job_v1.minio_buckets, kubernetes_job_v1.minio_encryption] # 24.38: no user writes before SSE is on
 }
 
 resource "kubernetes_secret_v1" "airflow" {
@@ -273,6 +273,8 @@ resource "helm_release" "airflow" {
 
   depends_on = [
     kubernetes_secret_v1.airflow,
+    # 24.38: every Airflow pod mounts dip-ca (infra/helm-values/airflow.yaml).
+    kubernetes_config_map_v1.ca,
     kubernetes_stateful_set_v1.postgres,
     kubernetes_service_v1.postgres,
     kubernetes_job_v1.minio_buckets,
@@ -328,10 +330,23 @@ resource "kubernetes_job_v1" "airflow_pools" {
               }
             }
           }
+          # 24.38: check the server's certificate against the cluster's CA (tls.tf).
+          dynamic "env" {
+            for_each = local.pg_verify_env
+            content {
+              name  = env.key
+              value = env.value
+            }
+          }
           volume_mount {
             name       = "config"
             mount_path = "/opt/airflow/airflow.cfg"
             sub_path   = "airflow.cfg"
+            read_only  = true
+          }
+          volume_mount {
+            name       = "dip-ca"
+            mount_path = local.ca_dir
             read_only  = true
           }
         }
@@ -339,6 +354,12 @@ resource "kubernetes_job_v1" "airflow_pools" {
           name = "config"
           config_map {
             name = "airflow-config"
+          }
+        }
+        volume {
+          name = "dip-ca"
+          config_map {
+            name = kubernetes_config_map_v1.ca["airflow"].metadata[0].name
           }
         }
       }

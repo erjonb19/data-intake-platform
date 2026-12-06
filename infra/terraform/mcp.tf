@@ -197,7 +197,7 @@ resource "kubernetes_job_v1" "mcp_minio_user" {
   timeouts {
     create = "5m"
   }
-  depends_on = [kubernetes_job_v1.minio_buckets]
+  depends_on = [kubernetes_job_v1.minio_buckets, kubernetes_job_v1.minio_encryption] # 24.38: no user writes before SSE is on
 }
 
 # A Viewer login in Airflow for get_dag_run and get_task_log. `users create` prints a
@@ -262,10 +262,23 @@ resource "kubernetes_job_v1" "mcp_airflow_viewer" {
               }
             }
           }
+          # 24.38: check the server's certificate against the cluster's CA (tls.tf).
+          dynamic "env" {
+            for_each = local.pg_verify_env
+            content {
+              name  = env.key
+              value = env.value
+            }
+          }
           volume_mount {
             name       = "config"
             mount_path = "/opt/airflow/airflow.cfg"
             sub_path   = "airflow.cfg"
+            read_only  = true
+          }
+          volume_mount {
+            name       = "dip-ca"
+            mount_path = local.ca_dir
             read_only  = true
           }
         }
@@ -273,6 +286,12 @@ resource "kubernetes_job_v1" "mcp_airflow_viewer" {
           name = "config"
           config_map {
             name = "airflow-config"
+          }
+        }
+        volume {
+          name = "dip-ca"
+          config_map {
+            name = kubernetes_config_map_v1.ca["airflow"].metadata[0].name
           }
         }
       }
@@ -298,7 +317,8 @@ resource "kubernetes_secret_v1" "mcp" {
     name      = "dip-mcp"
     namespace = kubernetes_namespace_v1.data.metadata[0].name
   }
-  data = {
+  # 24.38: with PGSSLMODE=verify-full and PGSSLROOTCERT (the CA is mounted in its pod).
+  data = merge(local.pg_verify_env, {
     DIP_AGENT_KEYS = jsonencode(merge({
       reader   = sha256(random_password.mcp_reader_key.result)
       triage   = sha256(random_password.mcp_triage_key.result)
@@ -317,7 +337,7 @@ resource "kubernetes_secret_v1" "mcp" {
     DIP_RUN_TOKEN_KEY    = random_password.run_token_key.result # 24.10
     # 24.8: the kill switch for the agents' propose and act tools (docs/agents/kill-switch.md).
     DIP_AGENTS_WRITE_DISABLED = var.agents_write_disabled ? "1" : ""
-  }
+  })
 }
 
 resource "kubernetes_deployment_v1" "mcp" {
@@ -412,11 +432,22 @@ resource "kubernetes_deployment_v1" "mcp" {
             name       = "tmp"
             mount_path = "/tmp"
           }
+          volume_mount {
+            name       = "dip-ca"
+            mount_path = local.ca_dir
+            read_only  = true
+          }
         }
         volume {
           name = "tmp"
           empty_dir {
             size_limit = "256Mi"
+          }
+        }
+        volume {
+          name = "dip-ca"
+          config_map {
+            name = kubernetes_config_map_v1.ca["data"].metadata[0].name
           }
         }
       }

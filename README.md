@@ -320,8 +320,11 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
   (intake API, MCP server, approvals page), and a connection cap on each (`dip/ratelimit.py`;
   24.32)
 - [x] Postgres inside the cluster takes logins only over TLS, with a certificate from the
-  cluster's own CA (`infra/terraform/tls.tf`, `tests/e2e/postgres_tls.py`; 24.38 part 1;
-  clients checking it, MinIO over HTTPS and encryption at rest are still to come)
+  cluster's own CA, and every client checks it (`sslmode=verify-full`, the CA mounted in
+  every pod that connects), and MinIO encrypts every object it stores (SSE-S3, MinIO's KMS
+  key from Terraform) (`infra/terraform/tls.tf`, `infra/terraform/minio.tf`,
+  `tests/e2e/postgres_tls.py`, `tests/e2e/minio_sse.py`; 24.38 parts 1 and 2; MinIO over
+  HTTPS is still to come)
 - [x] No model key in Terraform's state: `scripts/up.sh` writes `ANTHROPIC_API_KEY` and
   `GEMINI_API_KEY` from its environment into the `dip-model-keys` Secret, which only the agent
   runners' pods mount; `TF_VAR_anthropic_api_key` now fails the plan (24.39)

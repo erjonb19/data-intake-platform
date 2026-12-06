@@ -30,6 +30,14 @@ pids=()
 # Set before anything can fail: the vendor keys and port-forwards never outlive the run.
 cleanup() { kill "${pids[@]}" 2>/dev/null || true; rm -rf "$SFTP_KEY_DIR"; }
 trap cleanup EXIT
+
+# 24.38: every warehouse login from here (the tests, `dip`, dbt) checks Postgres's
+# certificate against the cluster's CA (a certificate, not a secret) for localhost.
+DIP_CA_FILE="$SFTP_KEY_DIR/dip-ca.crt"
+tf output -raw ca_cert_pem > "$DIP_CA_FILE"
+PGSSLMODE=verify-full
+PGSSLROOTCERT="$DIP_CA_FILE"
+export DIP_CA_FILE PGSSLMODE PGSSLROOTCERT
 SFTP_HOST_KEY="$(tf output -raw sftp_host_key)"
 export SFTP_PORT SFTP_KEY_DIR SFTP_HOST_KEY
 tf output -json sftp_vendor_keys | "$py" -c '
@@ -177,12 +185,11 @@ KUBECONFIG="$kubeconfig" "$py" "$REPO_ROOT/tests/e2e/network_policy.py"
 # 24.41: airflow-logs expires objects after 30 days, and no other bucket expires anything.
 "$py" "$REPO_ROOT/tests/e2e/log_retention.py"
 
-# 24.38: Postgres takes TCP logins only over TLS, and its certificate checks out against the
-# cluster's CA for localhost.
-ca_file="$(mktemp)"
-tf output -raw ca_cert_pem > "$ca_file"
-WAREHOUSE_DSN="$WAREHOUSE_DSN" DIP_CA_FILE="$ca_file" "$py" "$REPO_ROOT/tests/e2e/postgres_tls.py"
-rm -f "$ca_file"
+# 24.38: Postgres takes TCP logins only over TLS; its certificate checks out against the
+# cluster's CA for localhost and fails for another name or another CA; every in-cluster
+# client runs with verify-full and the CA mounted. MinIO encrypts what it stores (SSE-S3).
+KUBECONFIG="$kubeconfig" "$py" "$REPO_ROOT/tests/e2e/postgres_tls.py"
+"$py" "$REPO_ROOT/tests/e2e/minio_sse.py"
 
 # 13.3: the bad_release drill, last: a release whose pod never gets Ready stalls with the
 # old pod serving, the platform check opens PLATFORM.ROLLOUT_STALLED (and ReleaseStalled
