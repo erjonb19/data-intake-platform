@@ -319,11 +319,21 @@ Incident: the flood (runbook `15-flood.md`).
   (`max_active_runs=1`); rather than a pool per feed, every feed's dbt build shares one
   `dip_dbt` pool (2 slots, `dbt_pool_slots`), made by Terraform's `airflow_pools` Job, so a
   burst queues in Airflow instead of in Postgres.
-- [ ] **16.2 Inbound webhooks:** HMAC-signed "file ready" endpoint on the intake API, the
+- [x] **16.2 Inbound webhooks:** HMAC-signed "file ready" endpoint on the intake API, the
   key in a Kubernetes Secret, replay protection, every call audited
   Decided (owner, 2026-12-03): option b. Each call is written as a small JSON object in MinIO
   (`landing/_webhooks/`); the next `sftp_sync` run audits it into `ops.audit_log` and acts on
   it. No new network flow; 24.16's boundary stays.
+  Done 2026-12-03 (`dip/webhooks.py`): `POST /v1/feeds/<feed>/ready` with the client's API key
+  and an HMAC-SHA256 signature over the timestamp, the feed and the body, under a per-client
+  webhook key (Terraform, in the intake API's Secret; output `intake_webhook_keys`). A timestamp
+  more than 5 minutes off, or the same signed call twice (a guard that outlives the audit), is
+  refused; the body is capped at 4096 bytes and calls count against the client's rate. Every
+  call, accepted or refused, is written to `landing/_webhooks/`; `sftp_sync` audits each into
+  `ops.audit_log` (`vendor:<client>`, `webhook.file_ready`) and triggers the feeds accepted
+  calls named. The
+  agents' refused-call alert leaves vendors out. `sftp_sync` is scheduled every 10 minutes but
+  starts paused, like every DAG here, so a deployment must unpause it.
 - [ ] **16.3 Alertmanager**, behind an on/off value in the Helm values, its memory on the
   laptop measured and reported, with a webhook receiver (a small local sink
   that opens or annotates an `ops.incident`), so "a run fails, a contract breaks, an eval
@@ -331,13 +341,21 @@ Incident: the flood (runbook `15-flood.md`).
   Not now (owner, 2026-12-03): Alertmanager is a new service, under the 12 GB
   memory rule and the owner's OK. The alerts fire today and show on Prometheus's `/alerts`
   page; only their delivery waits.
-- [ ] **16.4 SLOs and error budgets.** Two or three service level objectives in
+- [x] **16.4 SLOs and error budgets.** Two or three service level objectives in
   `docs/slos.md`, with targets set from Stage 19's measured numbers, not guessed: the time
   from a file landing to its rows in gold (95th percentile), the intake API's availability,
   and each feed's quarantine rate. Prometheus recording rules, burn-rate alerts (fast and
   slow windows) tested with `promtool`, and an error-budget panel in Grafana.
   Decided (owner, 2026-12-03): provisional targets from the E2E on a GitHub runner, each
   labeled so in `docs/slos.md`, until Stage 19 measures at scale.
+  Done 2026-12-06: three SLOs in `docs/slos.md`, each labeled provisional with its source and
+  arithmetic: landing to gold, 95% of files in gold within 180 s (E2E p95 80.4 s x 2, rounded
+  up); quarantine, 99% of rows not quarantined (scale run: 0%, plus 1 point); intake API, 99.5%
+  not 5xx (a stated choice: too few requests to measure). Each file's landing time (the landing
+  object's `LastModified`) and gold time (after its feed's dbt build) are new columns on
+  `ops.intake_file` (migration 0007); `dip-metrics` counts each window in SQL; the API counts
+  requests by status class. Multiwindow burn-rate alerts (page 14.4x 1h/5m and 6x 6h/30m,
+  ticket 1x 3d/6h) with promtool tests, and an "SLOs and error budgets" Grafana dashboard.
 
 ## Stage 17: Chaos and on-call simulation
 

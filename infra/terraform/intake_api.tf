@@ -155,6 +155,14 @@ resource "random_password" "api_key" {
   special  = false
 }
 
+# 16.2: each client's key for signing "file ready" webhooks (dip/webhooks.py). HMAC needs the
+# key itself on the server, so unlike the API keys it is held in clear in the Secret.
+resource "random_password" "webhook_key" {
+  for_each = local.api_clients
+  length   = 48
+  special  = false
+}
+
 resource "kubernetes_secret_v1" "intake_api" {
   metadata {
     name      = "intake-api"
@@ -171,6 +179,7 @@ resource "kubernetes_secret_v1" "intake_api" {
     DIP_MINIO_USER     = local.api_minio_user
     DIP_MINIO_PASSWORD = local.pw["minio_intake_api"]
     DIP_API_MAX_BYTES  = tostring(20 * 1024 * 1024)
+    DIP_WEBHOOK_KEYS   = jsonencode({ for name in keys(local.api_clients) : name => random_password.webhook_key[name].result })
   }
 }
 

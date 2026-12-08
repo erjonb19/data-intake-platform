@@ -15,6 +15,7 @@ from dip.dbt_runner import run_dbt
 from dip.intake import process_landing
 from dip.metrics import _Runner, render
 from dip.storage import LocalStore
+from dip.warehouse import mark_gold
 from tests.integration.conftest import DSN
 
 ROLES_SQL = REPO_ROOT / "infra/terraform/files/postgres-roles.sql"
@@ -48,6 +49,9 @@ def scraped(module_warehouse, tmp_path_factory):
     process_landing(store, wh, load_contracts(), datetime.now(UTC))
     feed = "finance.vendor_invoice"
     assert run_dbt(DSN, "build", "--select", f"tag:{feed}", check=False).returncode == 0
+    # 16.4: as the feed DAG does after its build; a second call marks nothing (idempotent)
+    assert mark_gold(wh.conn, feed, datetime.now(UTC)) == 1  # not the quarantined file
+    assert mark_gold(wh.conn, feed, datetime.now(UTC)) == 0
     with wh.conn.cursor() as cur:
         cur.execute(sla.DDL)
         cur.execute(
@@ -75,6 +79,23 @@ def test_the_values_are_the_warehouse_state(scraped):
     assert f'dip_quarantine_open{{{feed},reason_code="SCHEMA.MISSING_SHEET:Invoices"}} 1.0' in text
     assert 'dip_incidents_open{feed="healthcare.claims",kind="FEED.LATE"} 1.0' in text
     assert 'dip_dq_test_status{test_name="invoice_totals_add_up",dq_category=' in text
+
+
+def test_the_slo_series(scraped):
+    """16.4: the loaded file landed (LocalStore's mtime) and reached gold seconds ago: one
+    file decided, in target, in every window; the file quarantined whole is not counted for
+    landing to gold but is for the quarantine rate (at least one row)."""
+    _, text = scraped
+    feed = 'feed="finance.vendor_invoice"'
+    for w in ("5m", "1h", "30d"):
+        assert f'dip_slo_gold_files{{{feed},window="{w}"}} 1.0' in text
+        assert f'dip_slo_gold_files_in_target{{{feed},window="{w}"}} 1.0' in text
+    p95 = [ln for ln in text.splitlines()
+           if ln.startswith(f"dip_landing_to_gold_p95_seconds_1d{{{feed}}}")]  # fmt: skip
+    assert len(p95) == 1 and float(p95[0].rsplit(" ", 1)[1]) > 0
+    bad = [ln for ln in text.splitlines()
+           if ln.startswith(f'dip_slo_rows_quarantined{{{feed},window="1h"}}')]  # fmt: skip
+    assert len(bad) == 1 and float(bad[0].rsplit(" ", 1)[1]) >= 1
 
 
 @pytest.mark.parametrize(

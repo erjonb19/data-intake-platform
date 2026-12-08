@@ -389,7 +389,8 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
   `ops.schema_migration`, by the `warehouse-init` Job before the services start; tasks find the
   warehouse current and apply nothing (`dip/migrations.py`, `dip/sql/migrations/`,
   `docs/migrations.md`; 14.3)
-- [ ] Signed inbound webhooks: not yet built (16.2)
+- [x] Signed inbound webhooks: a vendor's HMAC-signed "file ready" call, replay-proof, every
+  call audited without the intake API reaching Postgres (`dip/webhooks.py`; 16.2)
 - [ ] Measured scale: incremental dbt models, partitioned gold tables and a benchmark
   report: not yet built (19.2, 19.3)
 - [ ] Versioned contracts, with a CI check that fails a breaking change: not yet built
@@ -413,7 +414,9 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
   Prometheus and show in Grafana only
 - [ ] Distributed tracing in Jaeger: not yet built (Stage 15)
 - [ ] Chaos pod kills and an on-call drill with postmortems: not yet built (Stage 17)
-- [ ] SLOs with error budgets: not yet built (16.4)
+- [x] SLOs with error budgets: landing to gold (p95), quarantine rate and intake API
+  availability, with provisional targets, multiwindow burn-rate alerts tested with promtool
+  and an error-budget dashboard (`docs/slos.md`, `observability/prometheus/rules.yml`; 16.4)
 
 **Agents**
 

@@ -19,6 +19,9 @@
        DIP_API_MAX_BACKLOG files (50) of this feed are already waiting in landing
 
   GET /healthz   200 {"status": "ok"}
+  GET /metrics   counts only (no feed or client names): refused uploads by reason, (16.4)
+                 every other request by status class (the availability SLO, docs/slos.md),
+                 and the landing backlog
 
 Clients and their keys: DIP_API_CLIENTS is JSON, `{"<client>": {"sha256": "<hex sha256
 of the key>", "feeds": ["healthcare.*"]}}`. Only hashes are stored; the API compares in
@@ -77,6 +80,38 @@ def _client_for(clients: list[Client], authorization: str | None) -> Client | No
     return found
 
 
+class RequestCounter:
+    """16.4: ASGI middleware counting answered requests by status class (2xx, 3xx, 4xx, 5xx)
+    for the intake API's availability SLO: good = not 5xx. Outermost, so it also counts the
+    429s FailedAuthLimit answers itself. `/healthz` and `/metrics` are left out: the probes
+    and the scrapes (thousands a day) would drown the vendors' requests. A request that
+    raised before it was answered, or got no answer, counts as 5xx (Starlette answers 500)."""
+
+    EXEMPT = ("/healthz", "/metrics")
+
+    def __init__(self, app: Any, counts: dict[str, int]):
+        self.app = app
+        self.counts = counts
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope.get("path") in self.EXEMPT:
+            await self.app(scope, receive, send)
+            return
+        status = {"code": 0}
+
+        async def watching_send(message: dict) -> None:
+            if message["type"] == "http.response.start":
+                status["code"] = int(message["status"])
+            await send(message)
+
+        try:
+            await self.app(scope, receive, watching_send)
+        finally:
+            code = status["code"]
+            cls = f"{code // 100}xx" if 200 <= code < 600 else "5xx"
+            self.counts[cls] = self.counts.get(cls, 0) + 1
+
+
 def create_app(
     store: ObjectStore,
     contracts: dict[str, Contract],
@@ -86,6 +121,7 @@ def create_app(
     max_inflight: int = 4,
     auth_fails_per_minute: int = 20,
     max_backlog: int = 50,
+    webhook_keys: dict[str, str] | None = None,
 ) -> FastAPI:
     # 24.34: no /docs, /redoc or /openapi.json: they answer without a key and list every
     # route and parameter to anyone who can reach the Service.
@@ -93,8 +129,18 @@ def create_app(
                   openapi_url=None)  # fmt: skip
     # 24.18: refused requests, by why, for Prometheus (the IntakeApiAuthFailures alert).
     # In this process only: a restart starts them at zero, which increase() handles.
-    refused = {"unauthorized": 0, "forbidden": 0, "rate_limited": 0, "busy": 0, "backlog": 0}
+    refused = {
+        "unauthorized": 0,
+        "forbidden": 0,
+        "rate_limited": 0,
+        "busy": 0,
+        "backlog": 0,
+        "webhook_refused": 0,
+    }
     app.add_middleware(FailedAuthLimit, limit=auth_fails_per_minute)
+    # 16.4: added last, so it is the outermost and sees FailedAuthLimit's own answers too.
+    requests = {"2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0}
+    app.add_middleware(RequestCounter, counts=requests)
     per_client = Window(rate_per_minute, 60.0)
     inflight = {"n": 0}
 
@@ -110,6 +156,12 @@ def create_app(
             "# TYPE dip_intake_api_refused_total counter",
         ]
         lines += [f'dip_intake_api_refused_total{{reason="{k}"}} {v}' for k, v in refused.items()]
+        lines += [
+            "# HELP dip_intake_api_requests_total Requests answered, by status class"
+            " (not /healthz or /metrics).",
+            "# TYPE dip_intake_api_requests_total counter",
+        ]
+        lines += [f'dip_intake_api_requests_total{{code="{k}"}} {v}' for k, v in requests.items()]
         # 16.1: files waiting in landing, all feeds together (no feed names here). Left out
         # when MinIO cannot be listed, so a gap is not read as an empty queue.
         try:
@@ -198,6 +250,71 @@ def create_app(
         finally:
             inflight["n"] -= 1
 
+    # 16.2: a signed "file ready" call (dip/webhooks.py). Every call is written down in MinIO,
+    # accepted or refused; sftp_sync audits it into ops.audit_log and triggers the feed.
+    @app.post("/v1/feeds/{feed}/ready", status_code=202)
+    async def file_ready(
+        feed: str,
+        request: Request,
+        authorization: str | None = Header(default=None),
+        x_dip_timestamp: str | None = Header(default=None),
+        x_dip_signature: str | None = Header(default=None),
+    ) -> Any:
+        from dip import webhooks
+
+        client = _client_for(clients, authorization)
+        if client is None:
+            refused["unauthorized"] += 1
+            raise HTTPException(401, "missing or unknown API key", {"WWW-Authenticate": "Bearer"})
+        if not client.may_send(feed):
+            refused["forbidden"] += 1
+            raise HTTPException(403, f"client {client.name!r} may not send {feed!r}")
+        if feed not in contracts:
+            raise HTTPException(404, f"no contract for feed {feed!r}")
+        # The client's upload rate (24.32) counts these too: each call writes an object.
+        if not per_client.hit(client.name):
+            refused["rate_limited"] += 1
+            wait = str(per_client.retry_after(client.name) or 60)
+            raise HTTPException(
+                429, f"over {rate_per_minute} calls a minute", {"Retry-After": wait}
+            )
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > webhooks.MAX_BODY:
+            raise HTTPException(413, f"over the {webhooks.MAX_BODY}-byte limit")
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > webhooks.MAX_BODY:
+                raise HTTPException(413, f"over the {webhooks.MAX_BODY}-byte limit")
+        raw = bytes(body)
+        now = webhooks.now_utc()
+        filename = None
+        reason, status = None, 401
+        try:
+            filename = json.loads(raw).get("filename")
+        except (ValueError, AttributeError):
+            reason, status = 'the body must be JSON: {"filename": "<a file name>"}', 422
+        if not reason and (not isinstance(filename, str) or not SAFE_NAME.match(filename)
+                           or ".." in filename):  # fmt: skip
+            reason, status = "filename: letters, digits, '.', '_' and '-' only", 422
+        if not reason:
+            reason = webhooks.check((webhook_keys or {}).get(client.name), x_dip_timestamp,
+                                    x_dip_signature, feed, raw, now.timestamp())  # fmt: skip
+        if not reason:
+            try:  # the replay guard: the same signed call again finds it taken
+                store.put(BUCKET_LANDING, webhooks.seen_key(x_dip_timestamp, x_dip_signature),
+                          b"", if_absent=True)  # fmt: skip
+            except FileExistsError:
+                reason, status = "this signed call was already received (a replay)", 409
+        accepted = reason is None
+        key = webhooks.event_key(feed, accepted, now, x_dip_signature or "")
+        store.put(BUCKET_LANDING, key, webhooks.event(client.name, feed, filename, reason, now))
+        if accepted:
+            return JSONResponse({"feed": feed, "filename": filename, "accepted": True},
+                                status_code=202)  # fmt: skip
+        refused["webhook_refused"] += 1
+        raise HTTPException(status, reason)
+
     return app
 
 
@@ -223,4 +340,5 @@ def app_from_env() -> FastAPI:  # pragma: no cover - wiring for the container
         max_inflight=int(os.environ.get("DIP_API_MAX_INFLIGHT", "4")),
         auth_fails_per_minute=int(os.environ.get("DIP_API_AUTH_FAILS_PER_MIN", "20")),
         max_backlog=int(os.environ.get("DIP_API_MAX_BACKLOG", "50")),
+        webhook_keys=json.loads(os.environ.get("DIP_WEBHOOK_KEYS") or "{}"),
     )
