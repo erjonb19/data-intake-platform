@@ -2,11 +2,15 @@
 
 Objects can carry a few string metadata entries (S3 user metadata). The intake channels
 use one: `dip-channel` says how a landed file arrived (`sftp`, `api`; none means it was put
-into MinIO directly)."""
+into MinIO directly).
+
+`modified` is when the object was last written (S3's LastModified): for a landed file, when
+it landed (16.4, the landing-to-gold SLO in docs/slos.md)."""
 
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -23,6 +27,7 @@ class ObjectStore(Protocol):
         if_absent: bool = False,
     ) -> None: ...
     def metadata(self, bucket: str, key: str) -> dict[str, str]: ...
+    def modified(self, bucket: str, key: str) -> datetime: ...
     def exists(self, bucket: str, key: str) -> bool: ...
     def list(self, bucket: str, prefix: str = "") -> list[str]: ...
     def delete(self, bucket: str, key: str) -> None: ...
@@ -75,6 +80,9 @@ class LocalStore:
         m = self._meta_path(bucket, key)
         return json.loads(m.read_text(encoding="utf-8")) if m.is_file() else {}
 
+    def modified(self, bucket: str, key: str) -> datetime:
+        return datetime.fromtimestamp(self._path(bucket, key).stat().st_mtime, UTC)
+
     def exists(self, bucket: str, key: str) -> bool:
         return self._path(bucket, key).is_file()
 
@@ -124,6 +132,11 @@ class S3Store:
 
     def metadata(self, bucket: str, key: str) -> dict[str, str]:
         return dict(self.client.head_object(Bucket=bucket, Key=key).get("Metadata", {}))
+
+    def modified(self, bucket: str, key: str) -> datetime:
+        """LastModified from a HEAD (boto3 returns it timezone-aware, in UTC)."""
+        t = self.client.head_object(Bucket=bucket, Key=key)["LastModified"]
+        return t if t.tzinfo else t.replace(tzinfo=UTC)
 
     def exists(self, bucket: str, key: str) -> bool:
         resp = self.client.list_objects_v2(Bucket=bucket, Prefix=key, MaxKeys=1)

@@ -24,6 +24,12 @@ codes and test names, all from contracts and the dbt project), so the series sta
   dip_backup_last_success_timestamp_seconds    when the newest good warehouse backup
                                                finished (14.1); none before the first
   dip_agent_denied_calls_1h{principal}         tool calls refused in the last hour (24.18)
+  dip_slo_gold_files{feed,window}              files whose landing-to-gold outcome was
+                                               decided in the window (16.4, docs/slos.md)
+  dip_slo_gold_files_in_target{feed,window}    of those, files in gold within the target
+  dip_landing_to_gold_p95_seconds_1d{feed}     p95 landing to gold, files in gold in 1 day
+  dip_slo_rows{feed,window}                    rows received in the window (16.4)
+  dip_slo_rows_quarantined{feed,window}        of those, rows quarantined
   dip_metrics_query_ok{query}                  1, or 0 when a query failed (a table not
                                                created yet, a missing grant)
 
@@ -53,6 +59,47 @@ STEP_RUNS = (
     " step_runs as (select step, (array_agg(failed order by t desc, run_id desc))[1] as failed,"
     " bool_or(gemini) as on_fallback from attempts group by step, run)"
 )
+
+# 16.4: the SLOs' windows (docs/slos.md). Prometheus keeps one day of samples
+# (infra/helm-values/prometheus.yaml), too little for a 3-day or 30-day window, and the events
+# are rows in ops.intake_file, not counters: so each window's counts are computed here, in
+# SQL, at scrape time, exactly, and survive a Prometheus restart. One `window` label, a fixed
+# list: the multiwindow burn-rate alerts' pairs (1h/5m, 6h/30m, 3d/6h) and 30d for the budget.
+SLO_WINDOWS = (("5m", "5 minutes"), ("30m", "30 minutes"), ("1h", "1 hour"), ("6h", "6 hours"),
+               ("1d", "1 day"), ("3d", "3 days"), ("30d", "30 days"))  # fmt: skip
+# Landing to gold: a file is good if its rows were in gold within this many seconds of it
+# landing (provisional, docs/slos.md). Its outcome is decided when it reaches gold, or at
+# landed_at + target if it has not by then (it is bad whether or not it gets there later).
+GOLD_TARGET_SECONDS = 180
+_WINDOWS = (
+    "windows (w, span) as (values "
+    + ", ".join(f"('{w}', interval '{span}')" for w, span in SLO_WINDOWS)
+    + ")"
+)
+GOLD_DECIDED = (
+    f"{_WINDOWS}, decided as (select feed,"
+    f" coalesce(gold_at <= landed_at + interval '{GOLD_TARGET_SECONDS} seconds', false) as good,"
+    f" least(coalesce(gold_at, 'infinity'::timestamptz),"
+    f" landed_at + interval '{GOLD_TARGET_SECONDS} seconds') as decided_at"
+    " from ops.intake_file where landed_at is not null and status <> 'quarantined'"
+    f" and landed_at > now() - interval '30 days' - interval '{GOLD_TARGET_SECONDS} seconds')"
+)
+GOLD_BY_WINDOW = (
+    " from decided d join windows on d.decided_at > now() - windows.span"
+    " where d.decided_at <= now() group by 1, 2"
+)
+# Quarantine: rows of files received in the window. A file quarantined whole counts all its
+# rows as quarantined, and at least one (a file whose rows could not be read at all still
+# counts). Files quarantined for their name or channel are never read, so not counted.
+ROWS_RECEIVED = (
+    f"{_WINDOWS}, files as (select feed, received_at,"
+    " case when status = 'quarantined' then greatest(accepted_count + rejected_count, 1)"
+    " else accepted_count + rejected_count end as total_rows,"
+    " case when status = 'quarantined' then greatest(accepted_count + rejected_count, 1)"
+    " else rejected_count end as bad_rows"
+    " from ops.intake_file where received_at > now() - interval '30 days')"
+)
+ROWS_BY_WINDOW = " from files f join windows on f.received_at > now() - windows.span group by 1, 2"
 
 # name -> (help, type, sql). Each query returns label columns then one value column.
 QUERIES: dict[str, tuple[str, str, str]] = {
@@ -192,6 +239,35 @@ QUERIES: dict[str, tuple[str, str, str]] = {
         " and principal not like 'vendor:%'"
         " group by 1",
     ),
+    # 16.4: the SLOs (docs/slos.md). Feed and window labels only.
+    "dip_slo_gold_files": (
+        "Files whose landing-to-gold outcome was decided in the window (not quarantined whole).",
+        "gauge",
+        f"with {GOLD_DECIDED} select d.feed, windows.w, count(*){GOLD_BY_WINDOW}",
+    ),
+    "dip_slo_gold_files_in_target": (
+        f"Of those, files whose rows were in gold within {GOLD_TARGET_SECONDS} s of landing.",
+        "gauge",
+        f"with {GOLD_DECIDED} select d.feed, windows.w, count(*) filter (where d.good)"
+        f"{GOLD_BY_WINDOW}",
+    ),
+    "dip_landing_to_gold_p95_seconds_1d": (
+        "95th percentile seconds from landing to gold, files that reached gold in 1 day.",
+        "gauge",
+        "select feed, percentile_cont(0.95) within group"
+        " (order by extract(epoch from gold_at - landed_at)) from ops.intake_file"
+        " where gold_at > now() - interval '1 day' and landed_at is not null group by 1",
+    ),
+    "dip_slo_rows": (
+        "Rows in files received in the window (a file quarantined whole: at least 1).",
+        "gauge",
+        f"with {ROWS_RECEIVED} select f.feed, windows.w, sum(f.total_rows){ROWS_BY_WINDOW}",
+    ),
+    "dip_slo_rows_quarantined": (
+        "Of those, rows quarantined (rejected, or in a file quarantined whole).",
+        "gauge",
+        f"with {ROWS_RECEIVED} select f.feed, windows.w, sum(f.bad_rows){ROWS_BY_WINDOW}",
+    ),
 }
 LABELS: dict[str, tuple[str, ...]] = {
     "dip_intake_files": ("feed", "status"),
@@ -211,6 +287,11 @@ LABELS: dict[str, tuple[str, ...]] = {
     "dip_airflow_scheduler_heartbeat_age_seconds": (),
     "dip_backup_last_success_timestamp_seconds": (),
     "dip_agent_denied_calls_1h": ("principal",),
+    "dip_slo_gold_files": ("feed", "window"),
+    "dip_slo_gold_files_in_target": ("feed", "window"),
+    "dip_landing_to_gold_p95_seconds_1d": ("feed",),
+    "dip_slo_rows": ("feed", "window"),
+    "dip_slo_rows_quarantined": ("feed", "window"),
 }
 
 

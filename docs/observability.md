@@ -58,6 +58,7 @@ what it is refused.
 | `airflow_dagrun_failed_count{dag_id}`, `airflow_dagrun_duration{dag_id}`, ... | Airflow, via StatsD |
 | `dip_agent_denied_calls_1h{principal}` | Tool calls refused in the last hour, by agent, or `human` (24.18) |
 | `dip_intake_api_refused_total{reason}` | Intake API uploads refused: `unauthorized` (no key, or an unknown one) or `forbidden` (a key sending to a feed outside its patterns; the API's own `/metrics`; 24.18) |
+| `dip_slo_gold_files{feed,window}`, `dip_slo_gold_files_in_target`, `dip_landing_to_gold_p95_seconds_1d{feed}`, `dip_slo_rows{feed,window}`, `dip_slo_rows_quarantined`, `dip_intake_api_requests_total{code}` | The SLOs' sources (16.4, [slos.md](slos.md)) |
 
 Alerts (`observability/prometheus/rules.yml`) appear on Prometheus's `/alerts` page:
 
@@ -71,6 +72,8 @@ Alerts (`observability/prometheus/rules.yml`) appear on Prometheus's `/alerts` p
   together (`principal="human"`) (24.18)
 - **IntakeApiAuthFailures**: over 20 uploads with no or a wrong key in 15 minutes (24.18)
 - **IntakeBacklogHigh**: over 40 files waiting in landing for 30 minutes (16.1, `dip_intake_backlog_files` from the intake API)
+- **LandingToGoldBudgetBurn**, **QuarantineBudgetBurn**, **IntakeApiBudgetBurn**: an SLO burns its error budget
+  too fast (16.4; definitions, targets and what to do: [slos.md](slos.md))
 
 The thresholds suit the demo feeds. The E2E quarantines files on purpose, so after a run
 QuarantineRateHigh fires for those feeds. Nothing is sent anywhere, since there is no

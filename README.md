@@ -411,7 +411,9 @@ built** and name the [docs/BACKLOG.md](docs/BACKLOG.md) item that builds them.
   Prometheus and show in Grafana only
 - [ ] Distributed tracing in Jaeger: not yet built (Stage 15)
 - [ ] Chaos pod kills and an on-call drill with postmortems: not yet built (Stage 17)
-- [ ] SLOs with error budgets: not yet built (16.4)
+- [x] SLOs with error budgets: landing to gold (p95), quarantine rate and intake API
+  availability, with provisional targets, multiwindow burn-rate alerts tested with promtool
+  and an error-budget dashboard (`docs/slos.md`, `observability/prometheus/rules.yml`; 16.4)
 
 **Agents**
 

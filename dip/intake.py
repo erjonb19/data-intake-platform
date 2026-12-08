@@ -58,6 +58,8 @@ def process_file(
 ) -> Outcome:
     now = now or datetime.now(UTC)
     data = store.get(BUCKET_LANDING, landing_key)
+    # 16.4: when the file landed (its landing object's LastModified), for landing to gold.
+    landed_at = store.modified(BUCKET_LANDING, landing_key)
     sha = hashlib.sha256(data).hexdigest()
     filename = PurePosixPath(landing_key).name
     ext = PurePosixPath(filename).suffix
@@ -167,6 +169,7 @@ def process_file(
             rejected=len(result.rejected),
             skipped=sum(result.skipped.values()),
             channel=channel,
+            landed_at=landed_at,
         ),
         quarantine,
         [] if csv_mode else result.accepted,
@@ -257,6 +260,7 @@ def _intake_record(
     rejected: int = 0,
     skipped: int = 0,
     channel: str = "minio",
+    landed_at: datetime | None = None,
 ) -> IntakeRecord:
     return IntakeRecord(
         file_sha256=sha,
@@ -271,6 +275,7 @@ def _intake_record(
         received_at=now,
         file_date=file_date,
         channel=channel,
+        landed_at=landed_at,
     )
 
 

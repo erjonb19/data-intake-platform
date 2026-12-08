@@ -75,10 +75,12 @@ def fhir_intake():
     @task(executor_config=_deid_key_pod(), pool="dip_dbt")
     def transform(intake_summary: dict) -> None:
         import os
+        from datetime import UTC, datetime
 
         from dip import vocab
         from dip.dbt_runner import run_dbt
         from dip.deid import install_key
+        from dip.warehouse import mark_gold
 
         hook = PostgresHook(postgres_conn_id="warehouse")
         dsn = _dsn(hook)
@@ -92,7 +94,15 @@ def fhir_intake():
         print(f"intake summary: {intake_summary}")
         # Everything but the file-feed models: each file feed's own DAG builds those, so two
         # DAGs never rebuild the same table at once and one feed's checks can't fail another.
-        run_dbt(dsn, "build", "--exclude", "tag:file_feed")
+        started = datetime.now(UTC)
+        run_dbt(dsn, "build", "--exclude", "tag:file_feed")  # raises if the build fails
+        # 16.4: the bundles recorded before the build are in the top tier now (gold_at, the
+        # landing-to-gold SLO, docs/slos.md), as feed_intake.py does for the file feeds.
+        gold_conn = hook.get_conn()
+        try:
+            print(f"{mark_gold(gold_conn, FEED, started)} file(s) reached gold")
+        finally:
+            gold_conn.close()
 
     transform(intake())
 

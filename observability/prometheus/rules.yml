@@ -187,3 +187,113 @@ groups:
             No backup of the warehouse has succeeded in 26 hours (the warehouse-backup
             CronJob runs nightly; ops.backup holds each run's status and error).
             Restore notes: docs/backups.md.
+  # 16.4: SLOs and error budgets (docs/slos.md: definitions, provisional targets, and what to
+  # do when each alert fires). Burn rate = the window's error ratio / the error budget (1 -
+  # target): 1 spends exactly the 30-day budget in 30 days. Multiwindow, multi-burn-rate
+  # alerts (the Google SRE workbook): the long window says enough budget went, the short one
+  # says it is still going. Page (critical): 14.4x over 1h and 5m (2% of the budget in an
+  # hour), or 6x over 6h and 30m (5% in six hours). Ticket (warning): 1x over 3d and 6h (10%
+  # in three days). The warehouse SLOs' windows are counted in SQL by dip-metrics (its
+  # `window` label); the intake API's come from its counters, and Prometheus keeps one day,
+  # so the API's ticket pair is 3x over 1d and 2h (also 10% of the budget).
+  - name: dip-slo
+    rules:
+      # Landing to gold: 95% of files in gold within 180 s of landing (budget 5%).
+      - record: dip:slo_gold_burn_rate
+        expr: >-
+          (1 - sum by (feed, window) (dip_slo_gold_files_in_target)
+                 / sum by (feed, window) (dip_slo_gold_files)) / 0.05
+      # Quarantine: 99% of rows not quarantined (budget 1%).
+      - record: dip:slo_quarantine_burn_rate
+        expr: >-
+          sum by (feed, window) (dip_slo_rows_quarantined)
+            / sum by (feed, window) (dip_slo_rows) / 0.01
+      # Intake API availability: 99.5% of requests not answered 5xx (budget 0.5%).
+      - record: dip:slo_api_error_ratio
+        expr: >-
+          sum(rate(dip_intake_api_requests_total{code="5xx"}[5m]))
+            / sum(rate(dip_intake_api_requests_total[5m]))
+        labels: {window: 5m}
+      - record: dip:slo_api_error_ratio
+        expr: >-
+          sum(rate(dip_intake_api_requests_total{code="5xx"}[30m]))
+            / sum(rate(dip_intake_api_requests_total[30m]))
+        labels: {window: 30m}
+      - record: dip:slo_api_error_ratio
+        expr: >-
+          sum(rate(dip_intake_api_requests_total{code="5xx"}[1h]))
+            / sum(rate(dip_intake_api_requests_total[1h]))
+        labels: {window: 1h}
+      - record: dip:slo_api_error_ratio
+        expr: >-
+          sum(rate(dip_intake_api_requests_total{code="5xx"}[2h]))
+            / sum(rate(dip_intake_api_requests_total[2h]))
+        labels: {window: 2h}
+      - record: dip:slo_api_error_ratio
+        expr: >-
+          sum(rate(dip_intake_api_requests_total{code="5xx"}[6h]))
+            / sum(rate(dip_intake_api_requests_total[6h]))
+        labels: {window: 6h}
+      - record: dip:slo_api_error_ratio
+        expr: >-
+          sum(rate(dip_intake_api_requests_total{code="5xx"}[1d]))
+            / sum(rate(dip_intake_api_requests_total[1d]))
+        labels: {window: 1d}
+      - record: dip:slo_api_burn_rate
+        expr: dip:slo_api_error_ratio / 0.005
+      # The alerts, in the same group: a group's rules run in order, so each alert reads
+      # the burn rates recorded above at the same evaluation.
+      - alert: LandingToGoldBudgetBurn
+        expr: >-
+          (dip:slo_gold_burn_rate{window="1h"} > 14.4
+            and ignoring (window) dip:slo_gold_burn_rate{window="5m"} > 14.4)
+          or (dip:slo_gold_burn_rate{window="6h"} > 6
+            and ignoring (window) dip:slo_gold_burn_rate{window="30m"} > 6)
+        labels: {severity: critical, slo: landing_to_gold}
+        annotations:
+          summary: "{{ $labels.feed }}: landing to gold burns its budget {{ $value | printf \"%.1f\" }}x over {{ $labels.window }}"
+          description: "Too many of the feed's files are not in gold within 180 s of landing. What to do: docs/slos.md, Landing to gold."
+      - alert: LandingToGoldBudgetBurn
+        expr: >-
+          dip:slo_gold_burn_rate{window="3d"} > 1
+            and ignoring (window) dip:slo_gold_burn_rate{window="6h"} > 1
+        labels: {severity: warning, slo: landing_to_gold}
+        annotations:
+          summary: "{{ $labels.feed }}: landing to gold burns its budget {{ $value | printf \"%.1f\" }}x over {{ $labels.window }}"
+          description: "Too many of the feed's files are not in gold within 180 s of landing. What to do: docs/slos.md, Landing to gold."
+      - alert: QuarantineBudgetBurn
+        expr: >-
+          (dip:slo_quarantine_burn_rate{window="1h"} > 14.4
+            and ignoring (window) dip:slo_quarantine_burn_rate{window="5m"} > 14.4)
+          or (dip:slo_quarantine_burn_rate{window="6h"} > 6
+            and ignoring (window) dip:slo_quarantine_burn_rate{window="30m"} > 6)
+        labels: {severity: critical, slo: quarantine}
+        annotations:
+          summary: "{{ $labels.feed }}: quarantine burns its budget {{ $value | printf \"%.1f\" }}x over {{ $labels.window }}"
+          description: "More than 1% of the feed's rows are being quarantined. What to do: docs/slos.md, Quarantine rate."
+      - alert: QuarantineBudgetBurn
+        expr: >-
+          dip:slo_quarantine_burn_rate{window="3d"} > 1
+            and ignoring (window) dip:slo_quarantine_burn_rate{window="6h"} > 1
+        labels: {severity: warning, slo: quarantine}
+        annotations:
+          summary: "{{ $labels.feed }}: quarantine burns its budget {{ $value | printf \"%.1f\" }}x over {{ $labels.window }}"
+          description: "More than 1% of the feed's rows are being quarantined. What to do: docs/slos.md, Quarantine rate."
+      - alert: IntakeApiBudgetBurn
+        expr: >-
+          (dip:slo_api_burn_rate{window="1h"} > 14.4
+            and ignoring (window) dip:slo_api_burn_rate{window="5m"} > 14.4)
+          or (dip:slo_api_burn_rate{window="6h"} > 6
+            and ignoring (window) dip:slo_api_burn_rate{window="30m"} > 6)
+        labels: {severity: critical, slo: intake_api_availability}
+        annotations:
+          summary: "The intake API burns its budget {{ $value | printf \"%.1f\" }}x over {{ $labels.window }}"
+          description: "More than 0.5% of the intake API's requests are answered 5xx. What to do: docs/slos.md, Intake API availability."
+      - alert: IntakeApiBudgetBurn
+        expr: >-
+          dip:slo_api_burn_rate{window="1d"} > 3
+            and ignoring (window) dip:slo_api_burn_rate{window="2h"} > 3
+        labels: {severity: warning, slo: intake_api_availability}
+        annotations:
+          summary: "The intake API burns its budget {{ $value | printf \"%.1f\" }}x over {{ $labels.window }}"
+          description: "More than 0.5% of the intake API's requests are answered 5xx. What to do: docs/slos.md, Intake API availability."
