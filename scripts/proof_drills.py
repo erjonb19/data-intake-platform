@@ -131,7 +131,11 @@ def run_chain(incident_id: int, drill: str, cap: str) -> dict:
                     "secretKeyRef": {"name": "dip-agent-chain", "key": "DIP_AGENT_WAREHOUSE_DSN"}
                 },
             },
+            # 24.38: verify-full against the cluster's CA, as the DAG task's pod does.
+            {"name": "PGSSLMODE", "value": "verify-full"},
+            {"name": "PGSSLROOTCERT", "value": "/etc/dip-ca/ca.crt"},
         ],  # fmt: skip
+        "volumeMounts": [{"name": "dip-ca", "mountPath": "/etc/dip-ca", "readOnly": True}],
         "resources": {
             "requests": {"cpu": "100m", "memory": "256Mi"},
             "limits": {"cpu": "1", "memory": "512Mi"},
@@ -143,6 +147,7 @@ def run_chain(incident_id: int, drill: str, cap: str) -> dict:
     overrides = {"apiVersion": "v1", "spec": {
         "securityContext": {"runAsNonRoot": True, "runAsUser": 50000,
                             "seccompProfile": {"type": "RuntimeDefault"}},
+        "volumes": [{"name": "dip-ca", "configMap": {"name": "dip-ca"}}],
         "containers": [container]}}  # fmt: skip
     try:
         image = f"--image={os.environ['AIRFLOW_IMAGE']}"

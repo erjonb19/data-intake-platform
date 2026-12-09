@@ -381,9 +381,22 @@ resource "kubernetes_job_v1" "postgres_roles" {
               }
             }
           }
+          # 24.38: check the server's certificate against the cluster's CA (tls.tf).
+          dynamic "env" {
+            for_each = local.pg_verify_env
+            content {
+              name  = env.key
+              value = env.value
+            }
+          }
           volume_mount {
             name       = "sql"
             mount_path = "/sql"
+            read_only  = true
+          }
+          volume_mount {
+            name       = "dip-ca"
+            mount_path = local.ca_dir
             read_only  = true
           }
         }
@@ -391,6 +404,12 @@ resource "kubernetes_job_v1" "postgres_roles" {
           name = "sql"
           config_map {
             name = kubernetes_config_map_v1.postgres_roles.metadata[0].name
+          }
+        }
+        volume {
+          name = "dip-ca"
+          config_map {
+            name = kubernetes_config_map_v1.ca["data"].metadata[0].name
           }
         }
       }

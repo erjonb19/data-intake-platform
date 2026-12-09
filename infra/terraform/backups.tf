@@ -174,7 +174,7 @@ resource "kubernetes_job_v1" "backup_minio_user" {
   timeouts {
     create = "5m"
   }
-  depends_on = [kubernetes_job_v1.minio_buckets]
+  depends_on = [kubernetes_job_v1.minio_buckets, kubernetes_job_v1.minio_encryption] # 24.38: no user writes before SSE is on
 }
 
 # The dump step's connection (libpq's environment), and nothing of MinIO.
@@ -184,14 +184,15 @@ resource "kubernetes_secret_v1" "backup_postgres" {
     name      = "dip-backup-postgres"
     namespace = kubernetes_namespace_v1.data.metadata[0].name
   }
-  data = {
+  # 24.38: with PGSSLMODE=verify-full and PGSSLROOTCERT (the CA is mounted in both steps).
+  data = merge(local.pg_verify_env, {
     PGHOST            = local.postgres_host
     PGPORT            = "5432"
     PGDATABASE        = "warehouse"
     PGUSER            = "dip_backup"
     PGPASSWORD        = local.pw["pg_backup"]
     PGCONNECT_TIMEOUT = "10"
-  }
+  })
 }
 
 # The upload step's: the same login (to write ops.backup) and the backup's MinIO user.
@@ -201,13 +202,13 @@ resource "kubernetes_secret_v1" "backup" {
     name      = "dip-backup"
     namespace = kubernetes_namespace_v1.data.metadata[0].name
   }
-  data = {
+  data = merge(local.pg_verify_env, {
     DIP_WAREHOUSE_DSN = "postgresql://dip_backup:${local.pw["pg_backup"]}@${local.postgres_host}:5432/warehouse"
     DIP_S3_ENDPOINT   = "http://${local.minio_host}:9000"
     DIP_S3_ACCESS_KEY = local.backup_minio_user
     DIP_S3_SECRET_KEY = local.pw["minio_backup"]
     DIP_BACKUP_BUCKET = "backups"
-  }
+  })
 }
 
 resource "kubernetes_cron_job_v1" "backup" {
@@ -275,6 +276,11 @@ resource "kubernetes_cron_job_v1" "backup" {
                 name       = "work"
                 mount_path = "/backup"
               }
+              volume_mount {
+                name       = "dip-ca"
+                mount_path = local.ca_dir
+                read_only  = true
+              }
               resources {
                 requests = { cpu = "50m", memory = "64Mi" }
                 limits   = { memory = "256Mi" }
@@ -313,6 +319,11 @@ resource "kubernetes_cron_job_v1" "backup" {
                 mount_path = "/backup"
                 read_only  = true
               }
+              volume_mount {
+                name       = "dip-ca"
+                mount_path = local.ca_dir
+                read_only  = true
+              }
               resources {
                 requests = { cpu = "50m", memory = "128Mi" }
                 limits   = { memory = "384Mi" }
@@ -333,6 +344,13 @@ resource "kubernetes_cron_job_v1" "backup" {
               name = "work"
               empty_dir {
                 size_limit = "2Gi"
+              }
+            }
+            # 24.38: the CA both steps' PGSSLROOTCERT names.
+            volume {
+              name = "dip-ca"
+              config_map {
+                name = kubernetes_config_map_v1.ca["data"].metadata[0].name
               }
             }
           }

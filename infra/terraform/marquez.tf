@@ -30,7 +30,9 @@ resource "kubernetes_config_map_v1" "marquez" {
             port: 5001
       db:
         driverClass: org.postgresql.Driver
-        url: jdbc:postgresql://${local.postgres_host}:5432/marquez?sslmode=require
+        # 24.38: TLS, with the server's certificate checked against the cluster's CA
+        # (pgjdbc reads the PEM file; verify-full also checks the host name).
+        url: jdbc:postgresql://${local.postgres_host}:5432/marquez?sslmode=verify-full&sslrootcert=${local.pg_verify_env.PGSSLROOTCERT}
         user: marquez
         password: $${POSTGRES_PASSWORD}
       migrateOnStartup: true
@@ -141,6 +143,11 @@ resource "kubernetes_deployment_v1" "marquez" {
             mount_path = "/config"
             read_only  = true
           }
+          volume_mount {
+            name       = "dip-ca"
+            mount_path = local.ca_dir
+            read_only  = true
+          }
           security_context {
             allow_privilege_escalation = false
           }
@@ -153,6 +160,13 @@ resource "kubernetes_deployment_v1" "marquez" {
           name = "config"
           config_map {
             name = kubernetes_config_map_v1.marquez[0].metadata[0].name
+          }
+        }
+        # 24.38: the CA the JDBC URL's sslrootcert names.
+        volume {
+          name = "dip-ca"
+          config_map {
+            name = kubernetes_config_map_v1.ca["obs"].metadata[0].name
           }
         }
       }

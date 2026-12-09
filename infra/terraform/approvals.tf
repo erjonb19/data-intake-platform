@@ -22,10 +22,11 @@ resource "kubernetes_secret_v1" "approvals" {
     name      = "dip-approvals"
     namespace = kubernetes_namespace_v1.data.metadata[0].name
   }
-  data = {
+  # 24.38: with PGSSLMODE=verify-full and PGSSLROOTCERT (the CA is mounted in its pod).
+  data = merge(local.pg_verify_env, {
     DIP_WAREHOUSE_DSN   = "postgresql://dip_approver:${local.pw["pg_approver"]}@${local.postgres_host}:5432/warehouse"
     DIP_APPROVER_TOKENS = jsonencode({ for a in var.approvers : a => sha256(random_password.approver_token[a].result) })
-  }
+  })
 }
 
 resource "kubernetes_deployment_v1" "approvals" {
@@ -117,6 +118,17 @@ resource "kubernetes_deployment_v1" "approvals" {
           resources {
             requests = { cpu = "10m", memory = "64Mi" }
             limits   = { memory = "192Mi" }
+          }
+          volume_mount {
+            name       = "dip-ca"
+            mount_path = local.ca_dir
+            read_only  = true
+          }
+        }
+        volume {
+          name = "dip-ca"
+          config_map {
+            name = kubernetes_config_map_v1.ca["data"].metadata[0].name
           }
         }
       }

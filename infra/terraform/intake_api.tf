@@ -146,7 +146,7 @@ resource "kubernetes_job_v1" "intake_api_minio_user" {
   timeouts {
     create = "5m"
   }
-  depends_on = [kubernetes_job_v1.minio_buckets]
+  depends_on = [kubernetes_job_v1.minio_buckets, kubernetes_job_v1.minio_encryption] # 24.38: no user writes before SSE is on
 }
 
 resource "random_password" "api_key" {

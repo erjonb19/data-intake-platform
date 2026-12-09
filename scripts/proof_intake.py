@@ -91,7 +91,11 @@ def run_team(cap: str) -> dict:
                     "secretKeyRef": {"name": "dip-intake-team", "key": "DIP_AGENT_WAREHOUSE_DSN"}
                 },
             },
+            # 24.38: verify-full against the cluster's CA, as the DAG task's pod does.
+            {"name": "PGSSLMODE", "value": "verify-full"},
+            {"name": "PGSSLROOTCERT", "value": "/etc/dip-ca/ca.crt"},
         ],  # fmt: skip
+        "volumeMounts": [{"name": "dip-ca", "mountPath": "/etc/dip-ca", "readOnly": True}],
         # The agent_chain DAG's task limits.
         "resources": {
             "requests": {"cpu": "100m", "memory": "256Mi"},
@@ -104,6 +108,7 @@ def run_team(cap: str) -> dict:
     overrides = {"apiVersion": "v1", "spec": {
         "securityContext": {"runAsNonRoot": True, "runAsUser": 50000,
                             "seccompProfile": {"type": "RuntimeDefault"}},
+        "volumes": [{"name": "dip-ca", "configMap": {"name": "dip-ca"}}],
         "containers": [container]}}  # fmt: skip
     try:
         kubectl("-n", NS, "run", POD, "--restart=Never", f"--image={os.environ['AIRFLOW_IMAGE']}",
