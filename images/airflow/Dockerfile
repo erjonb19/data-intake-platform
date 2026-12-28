@@ -1,6 +1,6 @@
 # Platform Airflow image: the official image plus our DAGs, the `dip` package, the domain
 # packs (contracts) and the dbt project. Build context is the repo root.
-FROM apache/airflow:3.4.0-python3.12@sha256:818f94affc5bd7ce0be0cc04f2ace09aa8382e65190a73a08881229ff32700cb
+FROM apache/airflow:3.4.1-python3.12@sha256:b988b8debfe3aa993395fb5d276547e50c0e4dd38f53ecac457cb38586b8e3e7
 
 # CVE-2026-99306 (CRITICAL, found by the Trivy scan on 2026-11-19): the base image ships
 # linux-libc-dev 6.12.115 (kernel headers only; a container runs the host's kernel). Debian's
